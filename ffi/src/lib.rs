@@ -7,6 +7,7 @@
 //! Calls block (the engine has its own runtime here), so Kotlin calls them off the main thread.
 //! Events arrive on a thread of their own (`nhako-events`) through [`EventListener`].
 
+use nhako_core::sync::Locked;
 use std::{
     path::{Path, PathBuf},
     sync::{
@@ -50,6 +51,16 @@ pub struct SendFile {
     pub path: String,
     pub name: String,
     pub folder: Option<String>,
+    /// A small JPEG preview (photos and videos), sent with the request.
+    pub thumb: Option<SendThumb>,
+}
+
+/// A JPEG of at most 160 px on its long side and 32 KiB; anything bigger is left out.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct SendThumb {
+    pub jpeg: Vec<u8>,
+    pub w: u16,
+    pub h: u16,
 }
 
 /// Opens `content://` addresses for the engine, one file at a time as each is sent, so a folder
@@ -117,7 +128,7 @@ impl NhakoEngine {
     /// Starts the engine (once) and returns the snapshot JSON to draw from. `name` is the name
     /// picked during onboarding, saved before the network starts.
     pub fn start(&self, name: Option<String>) -> Result<String, NhakoError> {
-        let _g = self.lifecycle.lock().expect("lifecycle lock");
+        let _g = self.lifecycle.locked();
         if let Some(name) = name.map(|n| clean_name(&n)).filter(|n| !n.is_empty())
             && self.running().is_none()
         {
@@ -146,7 +157,7 @@ impl NhakoEngine {
 
     /// Closes the network properly, so other devices see this one leave right away.
     pub fn stop(&self) {
-        let _g = self.lifecycle.lock().expect("lifecycle lock");
+        let _g = self.lifecycle.locked();
         self.stop_locked();
     }
 
@@ -210,6 +221,12 @@ impl NhakoEngine {
                 path: PathBuf::from(f.path),
                 name: f.name,
                 folder: f.folder,
+                thumb: f.thumb.map(|t| nhako_core::wire::Thumb {
+                    file: 0,
+                    w: t.w,
+                    h: t.h,
+                    jpeg: t.jpeg,
+                }),
             })
             .collect();
         self.in_rt(|| e.send_files(&device_id, &out)).map_err(send_error)
@@ -224,6 +241,7 @@ impl NhakoEngine {
                 path: PathBuf::from(f.path),
                 name: f.name,
                 folder: f.folder,
+                thumb: None,
             })
             .collect();
         let share = self.in_rt(|| e.share_link(&out, text.as_deref())).map_err(|err| match err {
@@ -316,9 +334,9 @@ impl NhakoEngine {
         Ok(())
     }
 
-    pub fn answer_trust(&self, device_id: String, yes: bool) -> Result<(), NhakoError> {
+    pub fn answer_trust(&self, device_id: String, yes: bool, replace: bool) -> Result<(), NhakoError> {
         let e = self.engine()?;
-        self.in_rt(|| e.answer_trust(&device_id, yes));
+        self.in_rt(|| e.answer_trust(&device_id, yes, replace));
         Ok(())
     }
 
@@ -469,6 +487,11 @@ impl NhakoEngine {
         Ok(())
     }
 
+    /// Starts downloading and verifying the pending update for `target` (e.g. `android-arm64-v8a`).
+    pub fn download_update(&self, target: Option<String>) -> Result<(), NhakoError> {
+        self.engine()?.download_update(target).map_err(failed)
+    }
+
     /// Settings > About > Copy diagnostics. `app` is the app's own line, for example
     /// "android 0.1.0 (Android 15)". Works while the engine is stopped too.
     pub fn diagnostics(&self, app: String) -> String {
@@ -491,7 +514,7 @@ impl NhakoEngine {
 
 impl NhakoEngine {
     fn running(&self) -> Option<Engine> {
-        self.engine.lock().expect("engine lock").clone()
+        self.engine.locked().clone()
     }
 
     fn engine(&self) -> Result<Engine, NhakoError> {
@@ -510,7 +533,7 @@ impl NhakoEngine {
     }
 
     fn settings<T>(&self, running: impl FnOnce(&Engine) -> T, stored: impl FnOnce(&mut store::Store) -> Result<T, NhakoError>) -> Result<T, NhakoError> {
-        let _g = self.lifecycle.lock().expect("lifecycle lock");
+        let _g = self.lifecycle.locked();
         match self.running() {
             Some(e) => Ok(running(&e)),
             None => stored(&mut self.store()?),
@@ -520,19 +543,22 @@ impl NhakoEngine {
     /// Saves a setting that only takes effect when the engine starts, then restarts it (refused
     /// while transfers are running). Without a running engine, it's written to disk for next time.
     fn save_and_restart(&self, running: impl FnOnce(&Engine) -> Result<(), NhakoError>, stored: impl FnOnce(&mut store::Store)) -> Result<(), NhakoError> {
-        let _g = self.lifecycle.lock().expect("lifecycle lock");
-        let Some(engine) = self.running() else {
-            let mut s = self.store()?;
-            stored(&mut s);
-            return s.save().map_err(|e| failed(e.to_string()));
+        let snapshot = {
+            let _g = self.lifecycle.locked();
+            let Some(engine) = self.running() else {
+                let mut s = self.store()?;
+                stored(&mut s);
+                return s.save().map_err(|e| failed(e.to_string()));
+            };
+            if engine.transfers().iter().any(|t| !t.status.is_final()) {
+                return Err(failed("Wait for the transfers in progress to finish (or cancel them), then save again."));
+            }
+            running(&engine)?;
+            self.stop_locked();
+            let engine = self.start_locked()?;
+            serde_json::json!({ "type": "snapshot", "snapshot": engine.snapshot() })
         };
-        if engine.transfers().iter().any(|t| !t.status.is_final()) {
-            return Err(failed("Wait for the transfers in progress to finish (or cancel them), then save again."));
-        }
-        running(&engine)?;
-        self.stop_locked();
-        let engine = self.start_locked()?;
-        let snapshot = serde_json::json!({ "type": "snapshot", "snapshot": engine.snapshot() });
+        // Lifecycle lock is released before notifying Kotlin so callbacks can safely re-enter.
         self.listener.on_event(snapshot.to_string());
         Ok(())
     }
@@ -576,17 +602,17 @@ impl NhakoEngine {
                 }
             }
         });
-        *self.forward.lock().expect("forward lock") = Some(task);
-        *self.engine.lock().expect("engine lock") = Some(engine.clone());
+        *self.forward.locked() = Some(task);
+        *self.engine.locked() = Some(engine.clone());
         Ok(engine)
     }
 
     /// Only with `lifecycle` held.
     fn stop_locked(&self) {
-        if let Some(task) = self.forward.lock().expect("forward lock").take() {
+        if let Some(task) = self.forward.locked().take() {
             task.abort();
         }
-        let engine = self.engine.lock().expect("engine lock").take();
+        let engine = self.engine.locked().take();
         if let Some(e) = engine {
             self.rt.block_on(async {
                 let _ = tokio::time::timeout(Duration::from_secs(4), e.stop()).await;

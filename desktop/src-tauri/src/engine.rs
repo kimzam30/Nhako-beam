@@ -4,6 +4,8 @@
 //! Every command is `async`: Tauri runs plain commands on the main thread, outside the async
 //! runtime, and many engine methods start background tasks that need it.
 
+use crate::thumbs;
+use nhako_core::sync::Locked;
 use std::{
     collections::{HashMap, HashSet},
     path::{Path, PathBuf},
@@ -19,6 +21,7 @@ use nhako_core::{
     Snapshot, Transfer, TransferDirection, TransferStatus, VisitorState, WhoCanSend, check_server as check, engine_limits, files,
     store::{self, Store},
     text,
+    wire::Thumb,
 };
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager, State, async_runtime::JoinHandle};
@@ -44,6 +47,8 @@ pub struct Host {
     /// Files the window picked or dropped: the app only sees ids, the engine needs paths (and,
     /// for a file inside a folder being sent, the folder it's in).
     files: Mutex<HashMap<String, (PathBuf, Option<String>)>>,
+    /// Previews of staged photos, by the same ids, sent with the request.
+    thumbs: Mutex<HashMap<String, Thumb>>,
     file_seq: AtomicU64,
     /// Paths you handed the app yourself (the file dialog, a drop, "Send with Nhako Beam") and a
     /// save folder you chose, not yet used. The window can only send or save to these, so a
@@ -51,6 +56,10 @@ pub struct Host {
     offered: Mutex<HashSet<PathBuf>>,
     /// Set by the real-app test (`NHAKO_TEST_ANY_PATH=1`), which can't drag real files in.
     any_path: bool,
+    /// Last visibility state reported to the engine (updated on window events, no polling).
+    on_screen: Mutex<Option<bool>>,
+    /// Path of the most recent SHA-256 + minisign verified update installer.
+    verified_update: Mutex<Option<PathBuf>>,
 }
 
 impl Host {
@@ -61,15 +70,35 @@ impl Host {
             forward: Mutex::new(None),
             lifecycle: tokio::sync::Mutex::new(()),
             files: Mutex::new(HashMap::new()),
+            thumbs: Mutex::new(HashMap::new()),
             file_seq: AtomicU64::new(0),
             offered: Mutex::new(HashSet::new()),
             any_path: std::env::var_os("NHAKO_TEST_ANY_PATH").is_some_and(|v| v == "1"),
+            on_screen: Mutex::new(None),
+            verified_update: Mutex::new(None),
+        }
+    }
+
+    /// Tells the engine whether any app window is visible on screen, driven by window events.
+    pub fn sync_foreground<R: tauri::Runtime>(&self, app: &AppHandle<R>) {
+        let now = shell::on_screen(app);
+        let changed = {
+            let mut slot = self.on_screen.locked();
+            if *slot == Some(now) {
+                false
+            } else {
+                *slot = Some(now);
+                true
+            }
+        };
+        if changed && let Some(engine) = self.engine.locked().clone() {
+            engine.set_foreground(now);
         }
     }
 
     /// Remembers paths you handed the app yourself (see `offered`).
     pub fn offer(&self, paths: impl IntoIterator<Item = PathBuf>) {
-        let mut offered = self.offered.lock().expect("offered lock");
+        let mut offered = self.offered.locked();
         // Drops that never get staged shouldn't pile up for ever.
         if offered.len() > 10_000 {
             offered.clear();
@@ -79,12 +108,12 @@ impl Host {
 
     /// Takes `path` out of the offered set. A drop reaches the window through an event, so its
     /// paths may still be on their way here: wait a moment for them.
-    async fn take_offered(&self, path: &Path) -> bool {
+    pub(crate) async fn take_offered(&self, path: &Path) -> bool {
         if self.any_path {
             return true;
         }
         for _ in 0..20 {
-            if self.offered.lock().expect("offered lock").remove(path) {
+            if self.offered.locked().remove(path) {
                 return true;
             }
             tokio::time::sleep(Duration::from_millis(50)).await;
@@ -94,7 +123,7 @@ impl Host {
     }
 
     fn running(&self) -> Option<Engine> {
-        self.engine.lock().expect("engine lock").clone()
+        self.engine.locked().clone()
     }
 
     fn engine(&self) -> Result<Engine, String> {
@@ -121,8 +150,8 @@ impl Host {
     async fn start(&self, app: &AppHandle) -> Result<Engine, String> {
         let engine = Engine::start(EngineConfig::new(&self.config_dir)).await.map_err(|e| e.to_string())?;
         let task = tauri::async_runtime::spawn(forward(app.clone(), engine.clone()));
-        *self.forward.lock().expect("forward lock") = Some(task);
-        *self.engine.lock().expect("engine lock") = Some(engine.clone());
+        *self.forward.locked() = Some(task);
+        *self.engine.locked() = Some(engine.clone());
         Ok(engine)
     }
 
@@ -156,10 +185,10 @@ impl Host {
     }
 
     async fn stop_locked(&self) {
-        if let Some(task) = self.forward.lock().expect("forward lock").take() {
+        if let Some(task) = self.forward.locked().take() {
             task.abort();
         }
-        let engine = self.engine.lock().expect("engine lock").take();
+        let engine = self.engine.locked().take();
         if let Some(e) = engine {
             let _ = tokio::time::timeout(Duration::from_secs(4), e.stop()).await;
         }
@@ -167,32 +196,26 @@ impl Host {
 }
 
 /// Passes engine events to the window, and raises a notification when the window isn't looked at.
-/// Also tells the engine whether a window is on screen, so it checks on devices less often while
-/// the app sits in the tray.
 async fn forward(app: AppHandle, engine: Engine) {
     let mut events = engine.subscribe();
     let mut notified = HashSet::new();
-    let mut look = tokio::time::interval(Duration::from_secs(5));
-    let mut on_screen = None;
+    app.state::<Host>().sync_foreground(&app);
     loop {
-        tokio::select! {
-            event = events.recv() => match event {
-                Ok(event) => {
-                    notify(&app, &engine, &event, &mut notified);
-                    let _ = app.emit(EVENT, &event);
+        match events.recv().await {
+            Ok(event) => {
+                if let EngineEvent::UpdateReady { path, .. } = &event {
+                    *app.state::<Host>().verified_update.locked() = Some(PathBuf::from(path));
                 }
-                Err(RecvError::Lagged(_)) => {
-                    let _ = app.emit(RESYNC, engine.snapshot());
+                if notified.len() > 500 {
+                    notified.clear();
                 }
-                Err(RecvError::Closed) => break,
-            },
-            _ = look.tick() => {
-                let now = shell::on_screen(&app);
-                if on_screen != Some(now) {
-                    on_screen = Some(now);
-                    engine.set_foreground(now);
-                }
+                notify(&app, &engine, &event, &mut notified);
+                let _ = app.emit(EVENT, &event);
             }
+            Err(RecvError::Lagged(_)) => {
+                let _ = app.emit(RESYNC, engine.snapshot());
+            }
+            Err(RecvError::Closed) => break,
         }
     }
 }
@@ -565,20 +588,46 @@ pub async fn pick_save_dir(window: tauri::Window, host: State<'_, Host>, current
 /// Reads what the paths are (files, or folders and everything inside), off the async threads:
 /// a big folder takes a while. Then gives each file an id the page can send by.
 async fn stage(host: &Host, paths: Vec<PathBuf>) -> Picked {
-    let (found, skipped) = tokio::task::spawn_blocking(move || scan(paths)).await.unwrap_or_default();
-    let mut known = host.files.lock().expect("files lock");
+    // Previews of the first few photos too, while still off the async threads.
+    let (found, skipped, previews) = tokio::task::spawn_blocking(move || {
+        let (found, skipped) = scan(paths);
+        let named: Vec<(String, String)> = found
+            .iter()
+            .map(|(p, _, _)| {
+                let name = p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "file".into());
+                let mime = files::mime_for(&name);
+                (name, mime)
+            })
+            .collect();
+        let list: Vec<(&std::path::Path, &str, u64)> = found
+            .iter()
+            .zip(&named)
+            .map(|((p, size, _), (_, mime))| (p.as_path(), mime.as_str(), *size))
+            .collect();
+        let previews: HashMap<usize, Thumb> = thumbs::make(&list).into_iter().collect();
+        (found.into_iter().zip(named).collect::<Vec<_>>(), skipped, previews)
+    })
+    .await
+    .unwrap_or_default();
+    let mut known = host.files.locked();
+    let mut kept = host.thumbs.locked();
     let files = found
         .into_iter()
-        .map(|(p, size, folder)| {
+        .enumerate()
+        .map(|(i, ((p, size, folder), (name, mime)))| {
             let id = format!("p{}", host.file_seq.fetch_add(1, Ordering::Relaxed));
-            let name = p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "file".into());
             known.insert(id.clone(), (p, folder.clone()));
+            let thumb = previews.get(&i).map(|t| {
+                kept.insert(id.clone(), t.clone());
+                thumbs::data_url(t)
+            });
             FileItem {
                 id,
-                mime: files::mime_for(&name),
+                mime,
                 name,
                 size,
                 folder,
+                thumb,
             }
         })
         .collect();
@@ -612,13 +661,15 @@ fn scan(paths: Vec<PathBuf>) -> (Vec<(PathBuf, u64, Option<String>)>, usize) {
 
 /// The staged files for these ids, or `None` when one isn't known (any more).
 fn outgoing(host: &Host, ids: &[String]) -> Option<Vec<Outgoing>> {
-    let known = host.files.lock().expect("files lock");
+    let known = host.files.locked();
+    let thumbs = host.thumbs.locked();
     ids.iter()
         .map(|id| {
             known.get(id).cloned().map(|(path, folder)| Outgoing {
                 name: path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "file".into()),
                 path,
                 folder,
+                thumb: thumbs.get(id).cloned(),
             })
         })
         .collect()
@@ -627,9 +678,11 @@ fn outgoing(host: &Host, ids: &[String]) -> Option<Vec<Outgoing>> {
 /// Files the engine has taken (sent, or shared with a link) aren't staged any more: the page
 /// lets go of them too, and a retry goes through the engine, which keeps its own paths.
 fn forget(host: &Host, ids: &[String]) {
-    let mut known = host.files.lock().expect("files lock");
+    let mut known = host.files.locked();
+    let mut thumbs = host.thumbs.locked();
     for id in ids {
         known.remove(id);
+        thumbs.remove(id);
     }
 }
 
@@ -643,6 +696,48 @@ pub async fn send(host: State<'_, Host>, device_id: String, file_ids: Vec<String
     })?;
     forget(&host, &file_ids);
     Ok(id)
+}
+
+/// One device's part of a send to several: its transfer id, or why it didn't start.
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SentTo {
+    device_id: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    error: Option<String>,
+}
+
+/// Sends the same staged files to several devices, side by side. One device failing to start
+/// doesn't stop the others. The files stay staged until every device has been given them.
+#[tauri::command]
+pub async fn send_many(host: State<'_, Host>, device_ids: Vec<String>, file_ids: Vec<String>) -> Result<Vec<SentTo>, String> {
+    let out = outgoing(&host, &file_ids).ok_or("Some of those files can't be found any more. Add them again.")?;
+    let engine = host.engine()?;
+    let sent: Vec<SentTo> = device_ids
+        .into_iter()
+        .map(|device_id| match engine.send_files(&device_id, &out) {
+            Ok(id) => SentTo {
+                device_id,
+                id: Some(id),
+                error: None,
+            },
+            Err(e) => SentTo {
+                device_id,
+                id: None,
+                error: Some(match e {
+                    nhako_core::EngineError::File { path, .. } => format!("Couldn't read {}. It may have been moved or deleted.", display_name(&path)),
+                    nhako_core::EngineError::UnknownDevice => "That device isn't known any more.".into(),
+                    other => other.to_string(),
+                }),
+            },
+        })
+        .collect();
+    if sent.iter().any(|s| s.id.is_some()) {
+        forget(&host, &file_ids);
+    }
+    Ok(sent)
 }
 
 /// Sends text: a note, a link, a clipboard. Returns the transfer id.
@@ -738,8 +833,8 @@ pub async fn cancel_trust(host: State<'_, Host>, device_id: String) -> Result<()
 }
 
 #[tauri::command]
-pub async fn answer_trust(host: State<'_, Host>, device_id: String, yes: bool) -> Result<(), String> {
-    host.engine()?.answer_trust(&device_id, yes);
+pub async fn answer_trust(host: State<'_, Host>, device_id: String, yes: bool, replace: bool) -> Result<(), String> {
+    host.engine()?.answer_trust(&device_id, yes, replace);
     Ok(())
 }
 
@@ -956,6 +1051,55 @@ pub async fn clear_history(host: State<'_, Host>) -> Result<(), String> {
     Ok(())
 }
 
+/// Starts downloading and verifying the pending update (SHA-256 + minisign).
+#[tauri::command]
+pub async fn download_update(host: State<'_, Host>) -> Result<(), String> {
+    host.engine()?.download_update(None)
+}
+
+/// Runs the verified platform installer (Windows NSIS or Linux pkexec apt-get) and restarts.
+#[tauri::command]
+pub async fn install_update(app: AppHandle, host: State<'_, Host>, path: String) -> Result<(), String> {
+    let wanted = PathBuf::from(&path);
+    let verified = host.verified_update.locked().clone();
+    if verified.as_ref() != Some(&wanted) {
+        return Err("Refused to run an unverified installer path.".into());
+    }
+    #[cfg(windows)]
+    {
+        std::process::Command::new(&wanted)
+            .args(["/P", "/R"])
+            .spawn()
+            .map_err(|e| format!("Couldn't start the installer: {e}"))?;
+        shell::quit_app(app);
+        Ok(())
+    }
+    #[cfg(target_os = "linux")]
+    {
+        if std::env::var_os("FLATPAK_ID").is_some() {
+            return Err("Flatpak updates are managed by Flathub.".into());
+        }
+        let deb = wanted.to_string_lossy().into_owned();
+        let status = tokio::task::spawn_blocking(move || std::process::Command::new("pkexec").args(["apt-get", "install", "-y", &deb]).status())
+            .await
+            .map_err(|e| e.to_string())?
+            .map_err(|e| format!("Couldn't start pkexec: {e}"))?;
+        if !status.success() {
+            return Err("The installer was cancelled or failed.".into());
+        }
+        if let Ok(exe) = std::env::current_exe() {
+            let _ = std::process::Command::new(exe).spawn();
+        }
+        shell::quit_app(app);
+        Ok(())
+    }
+    #[cfg(not(any(windows, target_os = "linux")))]
+    {
+        let _ = (app, wanted);
+        Err("One-click install is not supported on this platform.".into())
+    }
+}
+
 /// Settings > About > Copy diagnostics: the network and nearby discovery report, with recent logs.
 #[tauri::command]
 pub async fn diagnostics(app: AppHandle, host: State<'_, Host>) -> Result<String, String> {
@@ -988,6 +1132,7 @@ mod tests {
                 size: 1,
                 mime: "video/mp4".into(),
                 folder: None,
+                thumb: None,
             }],
             total_bytes: 1,
             received_at: 0,

@@ -53,6 +53,7 @@ class ActivityPlatform(private val activity: ComponentActivity, private val app:
         runCatching { clipboard.setPrimaryClip(ClipData.newPlainText("Nhako Beam", text)) }.isSuccess
 
     override fun openLink(url: String) = start(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addCategory(Intent.CATEGORY_BROWSABLE))
+    override fun installUpdate(path: String): Result<Unit> = UpdateInstaller.install(activity, path)
 
     override fun backgroundAllowed(): Boolean =
         (activity.getSystemService(Context.POWER_SERVICE) as? PowerManager)?.isIgnoringBatteryOptimizations(activity.packageName) ?: true

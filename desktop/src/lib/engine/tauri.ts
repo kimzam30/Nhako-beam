@@ -3,7 +3,7 @@
 // produces. When the window (re)loads, the engine sends one snapshot so the app can redraw.
 import { invoke } from '@tauri-apps/api/core';
 import { listen, type UnlistenFn } from '@tauri-apps/api/event';
-import type { Connection, Engine, EngineEvent, FileItem, LinkShare, PairingCode, RedeemResult, SelfInfo, ServerCheck, Snapshot, WhoCanSend } from './types';
+import type { Connection, Engine, EngineEvent, FileItem, LinkShare, PairingCode, RedeemResult, SelfInfo, SentTo, ServerCheck, Snapshot, WhoCanSend } from './types';
 
 const EVENT = 'nhako://event';
 const RESYNC = 'nhako://resync';
@@ -109,6 +109,10 @@ export class TauriEngine implements Engine {
     return invoke<string>('send', { deviceId, fileIds: files.map((f) => f.id) });
   }
 
+  sendMany(deviceIds: string[], files: FileItem[]): Promise<SentTo[]> {
+    return invoke<SentTo[]>('send_many', { deviceIds, fileIds: files.map((f) => f.id) });
+  }
+
   sendText(deviceId: string, text: string): Promise<string> {
     return invoke<string>('send_text', { deviceId, text });
   }
@@ -163,8 +167,8 @@ export class TauriEngine implements Engine {
     this.fire('cancel_trust', { deviceId });
   }
 
-  answerTrust(deviceId: string, yes: boolean): void {
-    this.fire('answer_trust', { deviceId, yes });
+  answerTrust(deviceId: string, yes: boolean, replace: boolean): void {
+    this.fire('answer_trust', { deviceId, yes, replace });
   }
 
   setAutoAccept(deviceId: string, on: boolean): void {
@@ -231,6 +235,14 @@ export class TauriEngine implements Engine {
 
   setUpdateCheck(on: boolean): Promise<void> {
     return invoke('set_update_check', { on });
+  }
+
+  downloadUpdate(): Promise<void> {
+    return invoke('download_update');
+  }
+
+  installUpdate(path: string): Promise<void> {
+    return invoke('install_update', { path });
   }
 
   clearHistory(): void {

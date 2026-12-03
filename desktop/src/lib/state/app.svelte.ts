@@ -9,12 +9,14 @@ import type {
   Device,
   DiscoveryState,
   Engine,
+  EngineEvent,
   FileItem,
   HistoryEntry,
   IncomingRequest,
   LinkShare,
   PairingCode,
   PairVia,
+  SentTo,
   ServerProblem,
   Snapshot,
   Transfer,
@@ -24,6 +26,7 @@ import type {
   WhoCanSend,
 } from '../engine/types';
 import { TEXT_MAX } from '../engine/types';
+import { MAX_DEVICES } from './groups';
 import * as shell from '../shell';
 import { playHaptic } from '../haptics.svelte';
 import { playSound } from '../sounds.svelte';
@@ -48,7 +51,7 @@ export type Sheet =
   /** This device asked another to trust it; `check` arrives once the other device has the ask. */
   | { kind: 'trustWait'; deviceId: string; check: string | null }
   /** Another device asks to trust this one. */
-  | { kind: 'trustAsk'; deviceId: string; check: string }
+  | { kind: 'trustAsk'; deviceId: string; check: string; replaces?: string }
   /** Text that was sent or received (a transfer, or a History entry). */
   | { kind: 'text'; id: string }
   | { kind: 'transfer'; id: string }
@@ -93,6 +96,10 @@ function loadStored(): { onboarded: boolean; selfName: string; saveLocation: str
 }
 
 const ACTIVE = new Set(['waiting', 'connecting', 'transferring', 'paused', 'reconnecting']);
+/** Transfers that keep the room awake: anything on its way, not one paused. */
+const MOVING = new Set(['waiting', 'connecting', 'transferring', 'reconnecting']);
+/** With no touch, key or news for this long, everything that moves for its own sake holds still. */
+export const STILL_AFTER_MS = 30_000;
 /** The browser prototype's pretend folders (the desktop app uses the real folder picker). */
 const SAVE_OPTIONS = ['Downloads/Nhako Beam', 'Documents/Nhako Beam', 'Desktop'];
 /** Default names the onboarding screen fills in; the engine's own default replaces them. */
@@ -198,6 +205,59 @@ class AppState {
     [...this.devices].sort((a, b) => Number(b.reachable) - Number(a.reachable) || Number(b.trusted) - Number(a.trusted) || a.name.localeCompare(b.name)),
   );
   activeTransfers = $derived(this.transfers.filter((x) => ACTIVE.has(x.status)));
+  /** Nothing has happened for a while: the room, pulses and the 3D bolt hold still to save the
+   *  battery. Any touch, key, new device, request or transfer wakes them (`poke`). Android's
+   *  AppState has the same rule. */
+  still = $state(false);
+  #stillTimer: ReturnType<typeof setTimeout> | undefined;
+
+  /** Something happened: wake up, and hold still again after STILL_AFTER_MS of quiet. */
+  poke() {
+    this.#setStill(false);
+    clearTimeout(this.#stillTimer);
+    this.#stillTimer = setTimeout(() => {
+      if (this.transfers.some((x) => MOVING.has(x.status))) this.poke();
+      else this.#setStill(true);
+    }, STILL_AFTER_MS);
+  }
+
+  /** The page's `still-app` class pauses every CSS animation (app.css); the 3D bolt listens for
+   *  `nhako:still` (stage/scene.ts). */
+  /** News worth seeing wakes the room: a device that appears or comes back, a request, a trust
+   *  ask, a transfer that starts or changes state. Not the engine's routine checks, which change a
+   *  device's route every few seconds, and not progress. The list still updates while it's still. */
+  #isNews(e: EngineEvent): boolean {
+    switch (e.type) {
+      case 'device': {
+        const was = this.devices.find((d) => d.id === e.device.id);
+        return !was || (e.device.reachable && !was.reachable) || e.device.trusted !== was.trusted;
+      }
+      case 'transfer': {
+        const was = this.transfers.find((x) => x.id === e.transfer.id);
+        return !was || was.status !== e.transfer.status;
+      }
+      case 'incoming':
+      case 'incomingWithdrawn':
+      case 'paired':
+      case 'trustAsk':
+      case 'trustWaiting':
+      case 'trustEnded':
+      case 'code':
+      case 'linkShare':
+      case 'update':
+        return true;
+      default:
+        return false;
+    }
+  }
+
+  #setStill(on: boolean) {
+    if (this.still === on) return;
+    this.still = on;
+    if (typeof document === 'undefined') return;
+    document.documentElement.classList.toggle('still-app', on);
+    window.dispatchEvent(new Event('nhako:still'));
+  }
   visibleTransfers = $derived(this.transfers.filter((x) => !this.dismissed.includes(x.id)));
 
   /** Element registry for magnet targets (not reactive on purpose). */
@@ -236,8 +296,10 @@ class AppState {
     void this.loadSelf();
     if (this.native) void this.checkFirewall();
     this.wire(opts);
+    this.poke();
 
     this.offEngine = this.engine.on((e) => {
+      if (this.#isNews(e)) this.poke();
       switch (e.type) {
         case 'discovery':
           this.discovery = e.state;
@@ -291,7 +353,7 @@ class AppState {
         case 'trustAsk':
           this.trustAsks = [...this.trustAsks.filter((r) => r.deviceId !== e.request.deviceId), e.request];
           // Someone is holding the other device and waiting: this comes first.
-          this.sheet = { kind: 'trustAsk', deviceId: e.request.deviceId, check: e.request.check };
+          this.sheet = { kind: 'trustAsk', deviceId: e.request.deviceId, check: e.request.check, replaces: e.request.replaces };
           playSound('incoming');
           break;
         case 'trustWaiting':
@@ -317,6 +379,16 @@ class AppState {
           break;
         case 'update':
           this.update = e.update;
+          if (!e.update) this.updateState = { kind: 'idle' };
+          break;
+        case 'updateProgress':
+          this.updateState = { kind: 'downloading', doneBytes: e.doneBytes, totalBytes: e.totalBytes };
+          break;
+        case 'updateReady':
+          this.updateState = { kind: 'ready', path: e.path };
+          break;
+        case 'updateFailed':
+          this.updateState = { kind: 'failed', reason: e.reason };
           break;
         case 'snapshot':
           this.applySnapshot(e.snapshot);
@@ -783,6 +855,60 @@ class AppState {
     });
   }
 
+  /** Sends to several devices at once, side by side (Send to with more than one picked). The
+   *  transfers make one card on Home. One device not starting doesn't stop the others. */
+  sendToMany(deviceIds: string[]): void {
+    const ids = [...new Set(deviceIds)].slice(0, MAX_DEVICES);
+    if (ids.length === 1) return this.sendTo(ids[0]!);
+    if (!ids.length || !this.hasStaged) return;
+    const files = [...this.staged];
+    const text = this.stagedText;
+    this.staged = [];
+    this.stagedText = null;
+    for (const id of ids) this.bump(id);
+    if (this.sheet?.kind === 'send') this.sheet = null;
+    playSound('send');
+    const started: Promise<SentTo[]> =
+      text !== null
+        ? Promise.all(ids.map((deviceId) => this.engine.sendText(deviceId, text).then((id): SentTo => ({ deviceId, id }), (e): SentTo => ({ deviceId, error: message(e) || t('send.failed') }))))
+        : this.engine.sendMany(ids, files);
+    started.then(
+      (sent) => {
+        const ok = sent.filter((x) => x.id).map((x) => x.id!);
+        if (ok.length > 1) this.groups = { ...this.groups, [`g${++this.groupSeq}`]: ok };
+        for (const x of sent) if (x.error) this.toast(`${this.deviceName(x.deviceId)}: ${x.error}`, 'danger');
+        // Nothing started anywhere: put the files back so nothing is lost.
+        if (!ok.length && !this.hasStaged) {
+          if (text !== null) this.stagedText = text;
+          else this.staged = files;
+        }
+      },
+      (e) => {
+        if (!this.hasStaged) {
+          if (text !== null) this.stagedText = text;
+          else this.staged = files;
+        }
+        this.toast(message(e) || t('send.failed'), 'danger');
+      },
+    );
+  }
+
+  /** Sends to several devices: transfer ids by group, for Home's one card per group. */
+  groups = $state<Record<string, string[]>>({});
+  private groupSeq = 0;
+
+  /** Cancels every part of a group that's still going. */
+  cancelGroup(groupId: string): void {
+    for (const id of this.groups[groupId] ?? []) {
+      const x = this.transfers.find((tr) => tr.id === id);
+      if (x && ACTIVE.has(x.status)) this.engine.cancel(id);
+    }
+  }
+
+  dismissGroup(groupId: string): void {
+    for (const id of this.groups[groupId] ?? []) this.dismissTransfer(id);
+  }
+
   sendTextTo(deviceId: string, text: string): void {
     this.stagedText = null;
     this.bump(deviceId);
@@ -907,6 +1033,35 @@ class AppState {
     if (this.update) void this.openLink(this.update.url);
   }
 
+  /** One-click update download state for the Home banner. */
+  updateState = $state<
+    | { kind: 'idle' }
+    | { kind: 'downloading'; doneBytes: number; totalBytes: number }
+    | { kind: 'ready'; path: string }
+    | { kind: 'failed'; reason: string }
+  >({ kind: 'idle' });
+
+  /** Downloads and verifies the update in-app when available, else opens the release page. */
+  startUpdate(): void {
+    if (!this.update) return;
+    if (!this.update.assetUrl || !this.engine.downloadUpdate) {
+      this.openUpdate();
+      return;
+    }
+    this.updateState = { kind: 'downloading', doneBytes: 0, totalBytes: this.update.assetSize ?? 0 };
+    this.engine.downloadUpdate().catch((e) => {
+      this.updateState = { kind: 'failed', reason: message(e) };
+    });
+  }
+
+  /** Runs the verified platform installer (Windows NSIS or Linux pkexec apt-get) and restarts. */
+  installUpdate(): void {
+    if (this.updateState.kind !== 'ready' || !this.engine.installUpdate) return;
+    this.engine.installUpdate(this.updateState.path).catch((e) => {
+      this.toast(message(e), 'danger');
+    });
+  }
+
   // ---------- Trust from Nearby ----------
 
   /** Asks a nearby device to trust this one, and to be trusted back; the sheet waits for it. */
@@ -923,10 +1078,10 @@ class AppState {
     if (this.sheet?.kind === 'trustWait' && this.sheet.deviceId === deviceId) this.sheet = null;
   }
 
-  answerTrust(deviceId: string, yes: boolean): void {
+  answerTrust(deviceId: string, yes: boolean, replace = false): void {
     this.trustAsks = this.trustAsks.filter((r) => r.deviceId !== deviceId);
     if (this.sheet?.kind === 'trustAsk' && this.sheet.deviceId === deviceId) this.sheet = null;
-    this.engine.answerTrust(deviceId, yes);
+    this.engine.answerTrust(deviceId, yes, replace);
     // A yes opens the paired sheet when both have saved each other.
   }
 

@@ -68,6 +68,9 @@ data class FileItem(
     val mime: String = "application/octet-stream",
     /** The folder it's in, inside a folder that was sent ("Photos/2024"). Null for files sent on their own. */
     val folder: String? = null,
+    /** A small preview (a `data:image/jpeg;base64,` URL): on an incoming request's photos and
+     *  videos when the sender added one, and on files staged to send when the app made one. */
+    val thumb: String? = null,
 )
 
 /** The longest text sent as text, in bytes of UTF-8. Longer text goes as a file. */
@@ -178,7 +181,14 @@ data class IncomingRequest(
 /** Another device on the same network asking to be one of your devices, and you one of its own
  *  (Trust this device, from Nearby). Both screens show [check]. */
 @Serializable
-data class TrustRequest(val deviceId: String, val check: String, val receivedAt: Long = 0)
+data class TrustRequest(
+    val deviceId: String,
+    val check: String,
+    val receivedAt: Long = 0,
+    /** An offline trusted device with the same name, type and system: most likely this one before
+     *  a reinstall. A yes can replace it (answerTrust). */
+    val replaces: String? = null,
+)
 
 /** How a trust ask ended without both devices trusting each other. */
 @Serializable
@@ -197,6 +207,11 @@ data class UpdateInfo(
     val version: String,
     /** Its release page, where the downloads are. */
     val url: String,
+    val assetUrl: String? = null,
+    val assetName: String? = null,
+    val assetSize: Long? = null,
+    val sigUrl: String? = null,
+    val sumsUrl: String? = null,
 )
 
 /** Files (and or text) shared with a link, for a device without the app (Share via link). */
@@ -399,6 +414,18 @@ sealed interface EngineEvent {
     /** A newer version is out (or, null, none is). */
     @Serializable @SerialName("update")
     data class Update(val update: UpdateInfo? = null) : EngineEvent
+
+    /** Download progress for a one-click update. */
+    @Serializable @SerialName("updateProgress")
+    data class UpdateProgress(val version: String, val doneBytes: Long, val totalBytes: Long) : EngineEvent
+
+    /** The update finished downloading and passed SHA-256 and minisign verification. */
+    @Serializable @SerialName("updateReady")
+    data class UpdateReady(val version: String, val path: String) : EngineEvent
+
+    /** The update download or verification failed. */
+    @Serializable @SerialName("updateFailed")
+    data class UpdateFailed(val version: String, val reason: String) : EngineEvent
 
     @Serializable @SerialName("snapshot")
     data class SnapshotEvent(val snapshot: Snapshot) : EngineEvent

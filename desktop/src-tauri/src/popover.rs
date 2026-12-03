@@ -1,5 +1,5 @@
 //! The tray popover (360 x 520): a compact home next to the tray icon with your devices, what's
-//! moving, and "Open Nhako Beam". docs/design/screens-and-states.md, section 9.1.
+//! moving, and "Open Nhako Beam".
 //!
 //! Windows opens it with a left click on the tray icon. Linux panels don't report tray clicks, so
 //! it's the first item in the tray menu there, and it opens next to the pointer. "Send with Nhako
@@ -81,6 +81,7 @@ fn place(px: i32, py: i32, (w, h): (i32, i32), (left, top, right, bottom): (i32,
 pub fn hide<R: Runtime>(app: &AppHandle<R>) {
     if let Some(w) = app.get_webview_window(LABEL) {
         let _ = w.hide();
+        app.state::<crate::engine::Host>().sync_foreground(app);
     }
 }
 
@@ -92,10 +93,20 @@ pub fn open_main(app: AppHandle) {
 }
 
 /// Files dropped on the popover but not on a device: the main window asks where to send them.
+/// Only paths previously offered by the OS drop/dialog event are accepted.
 #[tauri::command]
-pub fn hand_to_main(app: AppHandle, paths: Vec<PathBuf>) {
+pub async fn hand_to_main(app: AppHandle, paths: Vec<PathBuf>) {
     hide(&app);
-    app.state::<shell::Shell>().queue_send(&app, paths, shell::MAIN);
+    let host = app.state::<crate::engine::Host>();
+    let mut allowed = Vec::new();
+    for p in paths {
+        if host.take_offered(&p).await {
+            allowed.push(p);
+        }
+    }
+    if !allowed.is_empty() {
+        app.state::<shell::Shell>().queue_send(&app, allowed, shell::MAIN);
+    }
     shell::show_window(&app);
 }
 

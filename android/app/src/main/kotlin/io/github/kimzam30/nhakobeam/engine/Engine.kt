@@ -60,7 +60,8 @@ interface Engine {
     suspend fun askTrust(deviceId: String)
     fun cancelTrust(deviceId: String)
     /** Answers another device's ask. */
-    fun answerTrust(deviceId: String, yes: Boolean)
+    /** With [replace], a yes also removes the old entry the ask named in `replaces`, keeping its Always accept. */
+    fun answerTrust(deviceId: String, yes: Boolean, replace: Boolean)
     fun setAutoAccept(deviceId: String, on: Boolean)
     suspend fun renameSelf(name: String)
     suspend fun getSelf(): SelfInfo
@@ -93,6 +94,8 @@ interface Engine {
     /** Settings > About > Check for new versions. Null in builds that get updates from a store. */
     suspend fun getUpdateCheck(): Boolean?
     suspend fun setUpdateCheck(on: Boolean)
+    /** Downloads and verifies the pending APK update (SHA-256 + minisign). */
+    suspend fun downloadUpdate() {}
 
     /** Forgets every History entry. Received files stay where they are. */
     fun clearHistory()

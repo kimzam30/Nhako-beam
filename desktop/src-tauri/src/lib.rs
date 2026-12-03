@@ -12,6 +12,7 @@ mod filemenu;
 mod popover;
 mod shell;
 mod sound;
+mod thumbs;
 
 use std::path::Path;
 
@@ -100,8 +101,11 @@ pub fn run() {
             engine::answer_visitor,
             engine::get_update_check,
             engine::set_update_check,
+            engine::download_update,
+            engine::install_update,
             engine::pick_save_dir,
             engine::send,
+            engine::send_many,
             engine::accept,
             engine::decline,
             engine::pause,

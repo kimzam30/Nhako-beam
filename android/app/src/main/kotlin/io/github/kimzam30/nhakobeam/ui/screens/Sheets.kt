@@ -43,6 +43,14 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.ui.semantics.heading
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.ui.graphics.Color
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -72,6 +80,7 @@ import io.github.kimzam30.nhakobeam.ui.components.FILES_PAGE
 import io.github.kimzam30.nhakobeam.ui.components.FileStack
 import io.github.kimzam30.nhakobeam.ui.components.MoreFiles
 import io.github.kimzam30.nhakobeam.ui.components.NButton
+import io.github.kimzam30.nhakobeam.ui.components.loopFloat
 import io.github.kimzam30.nhakobeam.ui.components.NSheet
 import io.github.kimzam30.nhakobeam.ui.components.NTextArea
 import io.github.kimzam30.nhakobeam.ui.components.NToggle
@@ -184,15 +193,19 @@ fun SheetHost(app: AppState) {
         }
         is Sheet.TrustAsk -> {
             val name = app.deviceName(sheet.deviceId)
+            // A reinstalled device: replace its old entry (the default) or keep both.
+            var replaceOld by remember(sheet.deviceId) { mutableStateOf(true) }
+            val replace = sheet.replaces != null && replaceOld
             NSheet(visible, t("trust.ask.title", "device" to name), { app.answerTrust(sheet.deviceId, false) }, footer = {
                 Row(horizontalArrangement = Arrangement.spacedBy(NhakoSpace.s3)) {
                     NButton(t("trust.ask.no"), { app.answerTrust(sheet.deviceId, false) }, Modifier.weight(1f), variant = ButtonVariant.Secondary, full = true)
-                    NButton(t("trust.ask.yes"), { app.answerTrust(sheet.deviceId, true) }, Modifier.weight(1f), full = true, icon = "handshake")
+                    NButton(t("trust.ask.yes"), { app.answerTrust(sheet.deviceId, true, replace) }, Modifier.weight(1f), full = true, icon = "handshake")
                 }
             }) {
                 TrustPair(app, sheet.deviceId, live = true, waiting = false)
                 BasicText(t("trust.ask.body", "device" to name), style = NhakoType.body.style(Nhako.colors.textSecondary))
                 CheckChip(sheet, t("trust.ask.check"), sheet.check)
+                sheet.replaces?.let { old -> TwinChoice(app.deviceName(old), replaceOld) { replaceOld = it } }
             }
         }
         is Sheet.TextSheet -> {
@@ -256,15 +269,37 @@ private fun SendContent(app: AppState) {
             Spacer(Modifier.width(NhakoSpace.s4))
             BasicText("${app.stagedSummary} · ${formatBytes(app.staged.sumOf { it.size })}", style = NhakoType.callout.style(c.textPrimary).copy(fontWeight = FontWeight(500)), maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
+        // The same previews the other device will see.
+        io.github.kimzam30.nhakobeam.ui.components.Previews(app.staged, size = 52.dp, list = false)
+    }
+    // Send to several: tick devices (or long-press one), then one button sends to all. With none
+    // ticked a tap sends right away.
+    var picked by remember { mutableStateOf(listOf<String>()) }
+    val liveIds = remember(trusted, nearby) { (trusted + nearby).map { it.id }.toSet() }
+    val activePicked = picked.filter { it in liveIds }
+    fun pick(id: String) {
+        picked = when {
+            id in activePicked -> activePicked - id
+            activePicked.size < io.github.kimzam30.nhakobeam.state.MAX_DEVICES -> activePicked + id
+            else -> activePicked.also { app.toast(t("send.many.max", "count" to io.github.kimzam30.nhakobeam.state.MAX_DEVICES)) }
+        }
     }
     var i = 0
     for ((label, list) in listOf(t("send.choose.trusted") to trusted, t("send.choose.nearby") to nearby)) {
         if (list.isEmpty()) continue
         BasicText(label, style = NhakoType.footnote.style(c.textSecondary).copy(fontWeight = FontWeight(600)))
         Column {
-            for (d in list) androidx.compose.runtime.key(d.id) { DeviceRow(app, d, i++) }
+            for (d in list) androidx.compose.runtime.key(d.id) {
+                DeviceRow(app, d, i++, picked = d.id in activePicked, picking = activePicked.isNotEmpty(), onPick = { pick(d.id) })
+            }
         }
     }
+    val label = when (activePicked.size) {
+        0 -> t("send.many.none")
+        1 -> t("send.many.one", "device" to app.deviceName(activePicked[0]))
+        else -> t("send.many.go", "count" to activePicked.size)
+    }
+    NButton(label, { app.sendToMany(activePicked) }, enabled = activePicked.isNotEmpty(), full = true)
     NButton(t("send.choose.useCode"), { app.sheet = Sheet.ShowCode }, variant = ButtonVariant.Plain, icon = "qr-code", full = true)
     // For a device without the app: a web page on the same Wi-Fi (Share via link).
     Row(
@@ -387,17 +422,23 @@ private fun VisitorRow(app: AppState, v: io.github.kimzam30.nhakobeam.model.Link
 }
 
 @Composable
-private fun DeviceRow(app: AppState, d: Device, order: Int) {
+private fun DeviceRow(app: AppState, d: Device, order: Int, picked: Boolean = false, picking: Boolean = false, onPick: () -> Unit = {}) {
     val c = Nhako.colors
     val enter = remember { Animatable(0f) }
     LaunchedEffect(Unit) {
         delay((order.coerceAtMost(5) * NhakoMotion.staggerStepMs).toLong())
         enter.animateTo(1f, NhakoMotion.smooth.spec())
     }
+    val pickBg by androidx.compose.animation.animateColorAsState(if (picked) c.accentSubtle else Color.Transparent, tween(NhakoMotion.Duration.fast), label = "pickRow")
     Row(
         Modifier.fillMaxWidth().graphicsLayer { translationY = (1 - enter.value) * 8.dp.toPx(); alpha = enter.value.coerceIn(0f, 1f) }
-            .clip(RoundedCornerShape(NhakoRadius.md)).clickable(enabled = d.reachable || d.wakeable, role = Role.Button, onClick = withTap { app.sendTo(d.id) })
-            .alpha(if (d.reachable || d.wakeable) 1f else 0.5f).padding(vertical = NhakoSpace.s2),
+            .clip(RoundedCornerShape(NhakoRadius.md)).background(pickBg)
+            .combinedClickable(
+                enabled = d.reachable || d.wakeable, role = Role.Button,
+                onLongClick = onPick, onLongClickLabel = t("send.many.pick", "device" to d.name),
+                onClick = withTap { if (picking) onPick() else app.sendTo(d.id) },
+            )
+            .alpha(if (d.reachable || d.wakeable) 1f else 0.5f).padding(vertical = NhakoSpace.s2).padding(start = NhakoSpace.s1),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         DeviceOrb(d, 40.dp, showName = false)
@@ -418,6 +459,30 @@ private fun DeviceRow(app: AppState, d: Device, order: Int) {
         if (io.github.kimzam30.nhakobeam.state.canTrust(d)) {
             Spacer(Modifier.width(NhakoSpace.s2))
             NButton(t("send.choose.trust"), { app.askTrust(d.id) }, variant = ButtonVariant.Plain, size = ButtonSize.Sm, icon = "handshake")
+        }
+        PickDot(picked, enabled = d.reachable || d.wakeable, label = t(if (picked) "send.many.unpick" else "send.many.pick", "device" to d.name), onPick = onPick)
+    }
+}
+
+/** The tick for picking a device to send to with others: a ring, filled when picked. 48 dp to touch. */
+@Composable
+private fun PickDot(on: Boolean, enabled: Boolean, label: String, onPick: () -> Unit) {
+    val c = Nhako.colors
+    val reduced = Nhako.reducedMotion
+    val fill by androidx.compose.animation.animateColorAsState(if (on) c.accent else Color.Transparent, tween(NhakoMotion.Duration.fast), label = "pickFill")
+    val scale by androidx.compose.animation.core.animateFloatAsState(if (on && !reduced) 1.08f else 1f, NhakoMotion.bouncy.spec(), label = "pickScale")
+    Box(
+        Modifier.size(48.dp).clip(CircleShape)
+            .toggleable(on, enabled = enabled, role = Role.Checkbox, onValueChange = { onPick() })
+            .semantics { contentDescription = label },
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(
+            Modifier.size(22.dp).graphicsLayer { scaleX = scale; scaleY = scale }.clip(CircleShape).background(fill)
+                .border(2.dp, if (on) Color.Transparent else c.textTertiary, CircleShape),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (on) PhIcon("check", size = 13.dp, tint = c.onAccent, weight = IconWeight.Bold)
         }
     }
 }
@@ -522,8 +587,7 @@ private fun DeviceContent(app: AppState, d: Device) {
 private fun TrustPair(app: AppState, deviceId: String, live: Boolean, waiting: Boolean) {
     val c = Nhako.colors
     val reduced = Nhako.reducedMotion
-    val run = androidx.compose.animation.core.rememberInfiniteTransition(label = "charge")
-    val p by run.animateFloat(0f, 1f, androidx.compose.animation.core.infiniteRepeatable(tween(1100, easing = NhakoMotion.Easing.standard)), label = "run")
+    val p by loopFloat(live && !reduced, 0f, 1f, androidx.compose.animation.core.infiniteRepeatable(tween(1100, easing = NhakoMotion.Easing.standard)), "charge")
     Row(Modifier.fillMaxWidth().padding(vertical = NhakoSpace.s4), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
         DeviceOrb(null, 64.dp, self = true, selfName = app.selfName, showName = false)
         Box(
@@ -804,8 +868,10 @@ private fun DevicesContent(app: AppState) {
     val max = io.github.kimzam30.nhakobeam.stage.roomMax(data, width, height)
     val shake = remember { Animatable(0f) }
     val scope = rememberCoroutineScope()
-    BasicText(t("devices.note", "max" to max), style = NhakoType.footnote.style(c.textSecondary))
-    BasicText(t("devices.picked", "n" to layout.room.size, "max" to minOf(max, app.devices.size)), Modifier.graphicsLayer { translationX = shake.value }, style = NhakoType.footnote.style(c.accentText))
+    if (max > 0) {
+        BasicText(t("devices.note", "max" to max), style = NhakoType.footnote.style(c.textSecondary))
+        BasicText(t("devices.picked", "n" to layout.room.size, "max" to minOf(max, app.devices.size)), Modifier.graphicsLayer { translationX = shake.value }, style = NhakoType.footnote.style(c.accentText))
+    }
     for (d in io.github.kimzam30.nhakobeam.stage.roomOrder(app.devices)) {
         val usable = d.reachable || d.wakeable
         val inRoom = layout.room.any { it.device.id == d.id }
@@ -829,20 +895,56 @@ private fun DevicesContent(app: AppState) {
                     BasicText(t(if (d.reachable) "devices.ready" else if (d.wakeable) "home.orb.asleep" else "home.orb.offline"), style = NhakoType.footnote.style(c.textSecondary))
                 }
             }
-            val interaction = remember { MutableInteractionSource() }
-            Box(
-                Modifier.size(48.dp).pressScale(interaction, 0.86f).clickable(interaction, null, role = Role.Checkbox) {
-                    if (app.toggleRoom(d.id, data, width, height)) NhakoHaptic.ToggleOn.perform(view)
-                    else {
-                        NhakoHaptic.Decline.perform(view)
-                        scope.launch { shake.snapTo(10f); shake.animateTo(0f, spring(dampingRatio = 0.3f, stiffness = 900f)) }
+            if (max > 0) {
+                val interaction = remember { MutableInteractionSource() }
+                Box(
+                    Modifier.size(48.dp).pressScale(interaction, 0.86f).clickable(interaction, null, role = Role.Checkbox) {
+                        if (app.toggleRoom(d.id, data, width, height)) NhakoHaptic.ToggleOn.perform(view)
+                        else {
+                            NhakoHaptic.Decline.perform(view)
+                            scope.launch { shake.snapTo(10f); shake.animateTo(0f, spring(dampingRatio = 0.3f, stiffness = 900f)) }
+                        }
+                    }.semantics { contentDescription = t("devices.keep", "device" to d.name); stateDescription = if (inRoom) "on" else "off" },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    val s by animateFloatAsState(if (inRoom) 1f else 0f, NhakoMotion.bouncy.spec(), label = "tick")
+                    Box(Modifier.size(28.dp).clip(RoundedCornerShape(9.dp)).background(if (inRoom) c.accent else c.fill), contentAlignment = Alignment.Center) {
+                        PhIcon("check", Modifier.graphicsLayer { scaleX = s; scaleY = s; alpha = s.coerceIn(0f, 1f) }, size = 18.dp, tint = c.onAccent, weight = IconWeight.Bold)
                     }
-                }.semantics { contentDescription = t("devices.keep", "device" to d.name); stateDescription = if (inRoom) "on" else "off" },
-                contentAlignment = Alignment.Center,
+                }
+            }
+        }
+    }
+}
+
+
+/** "This looks like X from before": replace the old entry, or keep both. Replace comes first and is picked. */
+@Composable
+private fun TwinChoice(old: String, replace: Boolean, onPick: (Boolean) -> Unit) {
+    val c = Nhako.colors
+    Column(Modifier.fillMaxWidth().selectableGroup(), verticalArrangement = Arrangement.spacedBy(NhakoSpace.s2)) {
+        BasicText(t("trust.ask.replace.title", "device" to old), Modifier.semantics { heading() }, style = NhakoType.headline.style(c.textPrimary))
+        for ((on, title, hint) in listOf(
+            Triple(true, t("trust.ask.replace.yes", "device" to old), t("trust.ask.replace.yesHint")),
+            Triple(false, t("trust.ask.replace.keep"), t("trust.ask.replace.keepHint")),
+        )) {
+            val picked = replace == on
+            val bg by androidx.compose.animation.animateColorAsState(if (picked) c.accentSubtle else c.surfaceSunken, tween(NhakoMotion.Duration.fast), label = "twinBg")
+            val edge by androidx.compose.animation.animateColorAsState(if (picked) c.accent else Color.Transparent, tween(NhakoMotion.Duration.fast), label = "twinEdge")
+            Row(
+                Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(RoundedCornerShape(NhakoRadius.md)).background(bg)
+                    .border(1.dp, edge, RoundedCornerShape(NhakoRadius.md))
+                    .selectable(picked, role = Role.RadioButton) { onPick(on) }
+                    .padding(horizontal = NhakoSpace.s4, vertical = NhakoSpace.s3),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(NhakoSpace.s3),
             ) {
-                val s by animateFloatAsState(if (inRoom) 1f else 0f, NhakoMotion.bouncy.spec(), label = "tick")
-                Box(Modifier.size(28.dp).clip(RoundedCornerShape(9.dp)).background(if (inRoom) c.accent else c.fill), contentAlignment = Alignment.Center) {
-                    PhIcon("check", Modifier.graphicsLayer { scaleX = s; scaleY = s; alpha = s.coerceIn(0f, 1f) }, size = 18.dp, tint = c.onAccent, weight = IconWeight.Bold)
+                Box(Modifier.size(20.dp).clip(CircleShape).border(2.dp, if (picked) c.accent else c.textTertiary, CircleShape), contentAlignment = Alignment.Center) {
+                    if (picked) Box(Modifier.size(10.dp).clip(CircleShape).background(c.accent))
+                }
+                Column(Modifier.weight(1f)) {
+                    BasicText(title, style = NhakoType.body.style(c.textPrimary))
+                    BasicText(hint, style = NhakoType.footnote.style(c.textSecondary))
                 }
             }
         }

@@ -40,6 +40,9 @@ export interface FileItem {
   /** The folder it's in, inside a folder that was sent ("Photos/2024", "/" between folders).
    *  Missing for files sent on their own. */
   folder?: string;
+  /** A small preview (a `data:image/jpeg;base64,` URL): on an incoming request's photos and
+   *  videos when the sender added one, and on files staged to send when the app made one. */
+  thumb?: string;
 }
 
 export type TransferDirection = 'send' | 'receive';
@@ -134,12 +137,22 @@ export interface IncomingRequest {
   text?: string;
 }
 
+/** One device's part of a send to several devices. */
+export interface SentTo {
+  deviceId: string;
+  id?: string;
+  error?: string;
+}
+
 /** Another device on the same network asking to be one of your devices, and you one of its own
  *  (Trust this device, from Nearby). Both screens show `check`. */
 export interface TrustRequest {
   deviceId: string;
   check: string;
   receivedAt: number;
+  /** An offline trusted device with the same name, type and system: most likely this one before
+   *  a reinstall. A yes can replace it (`answerTrust`). */
+  replaces?: string;
 }
 
 /** How a trust ask ended without both devices trusting each other.
@@ -153,6 +166,16 @@ export interface UpdateInfo {
   version: string;
   /** Its release page, where the downloads are. */
   url: string;
+  /** Direct installer asset URL for this platform, when present. */
+  assetUrl?: string;
+  /** Filename of the matched installer asset. */
+  assetName?: string;
+  /** Size in bytes of the matched installer asset. */
+  assetSize?: number;
+  /** Minisign .sig asset URL. */
+  sigUrl?: string;
+  /** SHA256SUMS.txt asset URL. */
+  sumsUrl?: string;
 }
 
 /** Files (and or text) shared with a link, for a device without the app (Share via link). */
@@ -301,6 +324,12 @@ export type EngineEvent =
   | { type: 'linkShare'; share: LinkShare | null }
   /** A newer version is out (or, null, none is). */
   | { type: 'update'; update: UpdateInfo | null }
+  /** Download progress for a one-click update. */
+  | { type: 'updateProgress'; version: string; doneBytes: number; totalBytes: number }
+  /** The update finished downloading and passed SHA-256 and minisign verification. */
+  | { type: 'updateReady'; version: string; path: string }
+  /** The update download or verification failed. */
+  | { type: 'updateFailed'; version: string; reason: string }
   /** Redraw from this (the engine restarted, or the window fell behind). Replaces devices and requests. */
   | { type: 'snapshot'; snapshot: Snapshot };
 
@@ -314,6 +343,9 @@ export interface Engine {
   /** Resolves to the transfer id. Rejects with a plain-language message (for example a file that was moved).
    *  On the desktop app the FileItem ids come from the shell, which knows each file's path. */
   send(deviceId: string, files: FileItem[]): Promise<string>;
+  /** The same files to several devices, side by side. One device failing to start doesn't stop
+   *  the others: each gets its transfer id or a plain-language error. */
+  sendMany(deviceIds: string[], files: FileItem[]): Promise<SentTo[]>;
   /** Sends text (a note, a link, a clipboard). Resolves to the transfer id. Rejects with a
    *  plain-language message (for example text over TEXT_MAX). */
   sendText(deviceId: string, text: string): Promise<string>;
@@ -335,7 +367,9 @@ export interface Engine {
   askTrust(deviceId: string): Promise<void>;
   cancelTrust(deviceId: string): void;
   /** Answers another device's ask. */
-  answerTrust(deviceId: string, yes: boolean): void;
+  /** With `replace`, a yes also removes the old entry the ask named in `replaces`, keeping its
+   *  Always accept. */
+  answerTrust(deviceId: string, yes: boolean, replace: boolean): void;
   setAutoAccept(deviceId: string, on: boolean): void;
   renameSelf(name: string): void;
   getSelf(): Promise<SelfInfo>;
@@ -368,6 +402,10 @@ export interface Engine {
   /** Settings > About > Check for new versions. null in builds that get updates from a store. */
   getUpdateCheck(): Promise<boolean | null>;
   setUpdateCheck(on: boolean): Promise<void>;
+  /** Starts downloading and verifying the pending update (SHA-256 + minisign). */
+  downloadUpdate?(): Promise<void>;
+  /** Runs the verified platform installer (Windows NSIS or Linux pkexec apt-get) and restarts. */
+  installUpdate?(path: string): Promise<void>;
 
   /** Forgets every History entry. Received files stay where they are. */
   clearHistory(): void;

@@ -84,6 +84,26 @@ jobs:
           (cd release && sha256sum -- * > SHA256SUMS.txt)
           ls -l release
 
+      # Sign every release asset with minisign when NHAKO_UPDATE_KEY is configured.
+      - name: Sign release assets (minisign)
+        env:
+          NHAKO_UPDATE_KEY: ${{ secrets.NHAKO_UPDATE_KEY }}
+          NHAKO_UPDATE_KEY_PASSWORD: ${{ secrets.NHAKO_UPDATE_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [ -z "${NHAKO_UPDATE_KEY:-}" ]; then
+            echo "::notice::NHAKO_UPDATE_KEY not set, skipping minisign .sig generation."
+            exit 0
+          fi
+          npm install -g @tauri-apps/cli@^2 >/dev/null 2>&1 || true
+          for f in release/*.deb release/*.exe release/*.apk; do
+            [ -f "$f" ] || continue
+            TAURI_SIGNING_PRIVATE_KEY="$NHAKO_UPDATE_KEY" \
+            TAURI_SIGNING_PRIVATE_KEY_PASSWORD="${NHAKO_UPDATE_KEY_PASSWORD:-}" \
+            npx --yes @tauri-apps/cli signer sign "$f"
+          done
+          ls -l release/*.sig
+
       # The certificate every Android build is signed with, so people can check an .apk is yours.
       - name: Read the Android signing certificate
         run: |

@@ -111,8 +111,10 @@ struct Record { kind: u16, body: Vec<u8> }   // body is the record's own postcar
 | 1 | `Folders { dirs: Vec<String>, of: Vec<u32> }` | `Offer` | The folder each file goes in: `of[i]` is 0 for none, otherwise `dirs[of[i] - 1]`, with `/` between folder names, starting with the sent folder's own name (`Trip`, `Trip/day 2`). Each folder is listed once, so an offer of thousands of files stays far under a frame. |
 | 2 | `String` | `Offer` | This is text (a note, a link, a clipboard), not a file. The offer still lists exactly one file, the same text as UTF-8, named `Text.txt` or `Link.txt`. |
 | 3 | `[u8; 32]` | `Ping` | A trust ask (below): the commitment to the asker's random number. |
+| 4 | `Vec<Thumb { file: u32, w: u16, h: u16, jpeg: Vec<u8> }>` | `Offer` | Previews of up to 4 of the offered photos or videos (added in 1.1): file `file`'s picture as a JPEG of at most 160 px on its long side and 32 KiB. The receiver drops any that's bigger, has no size, or doesn't start with `FF D8 FF` and end with `FF D9`, and never decodes them itself: it hands them to the app as `data:image/jpeg;base64,` URLs on the request's files, and the app's platform decoder draws them. They go on the request only, never on the transfer or History. Not sent with text. |
 
 - A Phase 8 to 13 build reads the hello, then the wake token, and ignores the rest: it saves a sent folder's files straight in its save folder, and text as a `.txt` file. Nothing breaks.
+- A 1.0 build skips previews (kind 4) like any kind it doesn't know, and shows the files' icons.
 - A newer build reading an older hello finds no records. A record of a kind it doesn't know is skipped on its own; the others still count. So more kinds can be added later without a version bump.
 - An empty extension is still left out entirely.
 
@@ -285,3 +287,64 @@ None of this protocol changes with the servers. They only help two devices find 
 - Devices only reach each other over the internet when they share the same servers. A device on public servers can't look up a record that lives only on your lookup server, and can't get through a relay that needs a token it doesn't have. Same-network discovery and transfers work either way.
 - An `http://` relay has no QUIC address discovery (that needs TLS), so hole punching relies on the relay alone. That's fine at home; an internet-facing relay should use `https://`.
 - The lookup server limits publishing per IP address. It does not limit lookups, so guessing codes is still held back by the Argon2id cost and the 10 minute life of a code, not by the server.
+
+## Appendix: Share via link
+
+For a device without Nhako Beam: this device serves a small web page on the local network, and a
+browser downloads from it after you let it in. It is plain HTTP/1.1, separate from `nhako/1` (which
+is only between copies of Nhako Beam). Code: `core/src/share.rs`. Tests: `share_via_link_lets_in_only_who_you_allow`
+and `a_shared_link_ends_by_itself` in `core/tests/engine.rs`, plus the unit tests in `share.rs`.
+
+### The address
+
+`http://<address>:<port>/<key>/`
+
+- **address**: this device's IPv4 address on the network: the adapter with the default route if it
+  has a same-network address, otherwise the first that does (`beacon::lan_adapters`). Without one,
+  sharing refuses to start ("not on a local network").
+- **port**: picked by the system, new for each link. The server listens on that address only.
+- **key**: 16 letters and digits from a 31-character alphabet without look-alikes (about 80 bits).
+
+Only connections from same-network addresses are served. A wrong key, or any other path, gets the
+"Nothing is shared here now" page.
+
+### Who gets in
+
+- Opening the page (`GET /<key>/`) gives the browser a cookie (`nbv`, HttpOnly, SameSite=Strict, the
+  key's path) and adds it to the list as **asking**. The app asks you; you let it in or turn it away.
+- Everything else checks the cookie: only a browser you let in gets the list, files and zip. Until
+  then nothing about what's shared is sent, not even names. A turned-away browser stays out.
+- At most 8 browsers asking at once and 32 in all; past that the page says "Too many people are
+  asking". At most 64 connections at once. A request head has 10 seconds and 8 KB.
+
+### Paths
+
+| Path | What |
+|---|---|
+| `/<key>/` | The page (`share_page.html`, its own script and styles inline, a strict Content-Security-Policy) |
+| `/<key>/state` | `{"state": "asking" \| "allowed" \| "denied" \| "full" \| "ended", "from": "<this device's name>"}` |
+| `/<key>/list` | Let in only: `{from, files: [{name, folder, size, href}], totalBytes, zipBytes, text}`. `zipBytes` is set when there's more than one file or a folder |
+| `/<key>/f/<index>/<name>` | One file, as a download. `Range: bytes=…` (one range) for resuming. The name in the path is only for the browser; the index picks the file |
+| `/<key>/all.zip` | Everything as one zip, keeping folders. Stored (not compressed), so it streams at disk speed and its length is known up front; sizes and checksums follow each file, and Zip64 is used past 4 GB. Names that clash get " (1)" |
+
+Every answer has `Cache-Control: no-store`, `X-Content-Type-Options: nosniff`, `Referrer-Policy:
+no-referrer`, `X-Frame-Options: DENY` and `Connection: close` (one request per connection). Only GET
+and HEAD.
+
+### How long
+
+A link works 15 minutes (`SHARE_FOR`). After that no new browsers or downloads start; downloads
+running carry on, and the link stops once they're done. Stop ends everything at once, as does
+quitting the app.
+
+### What the app sees
+
+The `linkShare` event (and `Snapshot.linkShare`) carries the whole share each time it changes: the
+browsers, each with what it says it is ("Chrome on Android", from its User-Agent), its address, its
+state, the bytes of downloads running now and their sizes, and how many downloads it finished.
+Progress updates come at most every 250 ms.
+
+### Privacy
+
+It's a plain web page: anyone on the same Wi-Fi could see what's downloaded this way, and the app
+says so. Between two copies of Nhako Beam everything stays end-to-end encrypted as usual.

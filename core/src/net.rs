@@ -19,8 +19,10 @@ use crate::{
 /// mDNS service name, so we only see other Nhako Beam devices.
 pub const MDNS_SERVICE: &str = "nhakobeam";
 
-pub const KEEP_ALIVE: Duration = Duration::from_secs(2);
-pub const IDLE_TIMEOUT: Duration = Duration::from_secs(12);
+/// Matches iroh's default heartbeat (5s) instead of waking every 2s. Idle peer connections are
+/// closed after each ping or transfer, so keep-alives only fire while a session is open.
+pub const KEEP_ALIVE: Duration = Duration::from_secs(5);
+pub const IDLE_TIMEOUT: Duration = Duration::from_secs(15);
 
 /// Which relay and address lookup servers to use.
 #[derive(Debug, Clone, PartialEq, Eq)]

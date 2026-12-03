@@ -154,9 +154,18 @@ class FakeEngine : Engine {
         }
     }
     override fun cancelTrust(deviceId: String) {}
-    override fun answerTrust(deviceId: String, yes: Boolean) {
+    private val asked = HashMap<String, String?>()
+    override fun answerTrust(deviceId: String, yes: Boolean, replace: Boolean) {
+        val old = asked.remove(deviceId)
         if (!yes) return emit(EngineEvent.TrustEnded(deviceId, TrustOutcome.Declined))
         update(deviceId) { it.copy(trusted = true) }
+        // Like the engine: the reinstalled device keeps the old one's Always accept, and the old one goes.
+        if (replace && old != null) {
+            val auto = devices.find { it.id == old }?.autoAccept == true
+            if (auto) update(deviceId) { it.copy(autoAccept = true) }
+            devices = devices.filter { it.id != old }
+            emit(EngineEvent.DeviceLost(old))
+        }
         devices.find { it.id == deviceId }?.let { emit(EngineEvent.Paired(it, PairVia.Nearby, TRUST_CHECK)) }
     }
     override suspend fun renameSelf(name: String) {
@@ -236,7 +245,47 @@ class FakeEngine : Engine {
 
     // ---------- For tests and previews ----------
 
+    /** A stranger on the network shows up. */
+    fun simNewDevice(): String {
+        val d = Device("d-new-${++seq}", "Guest phone", DeviceKind.Phone, OsPlatform.Android, reachable = true, route = Route.Nearby, nearby = true, fingerprint = "1A2B 3C4D")
+        devices = devices + d
+        emit(EngineEvent.DeviceChanged(d))
+        return d.id
+    }
+
+    /** The engine's routine check: a device's route changes, nothing you'd notice. */
+    fun simRouteChange(id: String) = update(id) { it.copy(route = if (it.route == Route.Nearby) Route.Direct else Route.Nearby) }
+
     fun file(name: String, size: Long, mime: String) = FileItem("f${++seq}", name, size, mime)
+
+    /** A made-up photo for previews: sky, sun and hills in one of a few palettes, as the desktop prototype draws. */
+    fun sampleThumb(i: Int): String? = runCatching {
+        val (sky, sun, land) = listOf(
+            Triple(0xFF3F86F0.toInt(), 0xFFFFD23F.toInt(), 0xFF14794A.toInt()),
+            Triple(0xFFF0A63C.toInt(), 0xFFFFF1C4.toInt(), 0xFF975800.toInt()),
+            Triple(0xFF12263F.toInt(), 0xFFE8EEF8.toInt(), 0xFF2B3A55.toInt()),
+            Triple(0xFF7DB8FF.toInt(), 0xFFFFFFFF.toInt(), 0xFF4CC487.toInt()),
+        )[i % 4]
+        val bmp = android.graphics.Bitmap.createBitmap(160, 120, android.graphics.Bitmap.Config.ARGB_8888)
+        val canvas = android.graphics.Canvas(bmp)
+        val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+        canvas.drawColor(sky)
+        paint.color = sun
+        canvas.drawCircle(112f, 34f, 14f, paint)
+        paint.color = land
+        canvas.drawPath(android.graphics.Path().apply {
+            moveTo(0f, 96f); lineTo(52f, 60f); lineTo(92f, 92f); lineTo(120f, 74f); lineTo(160f, 98f); lineTo(160f, 120f); lineTo(0f, 120f); close()
+        }, paint)
+        val out = java.io.ByteArrayOutputStream()
+        bmp.compress(android.graphics.Bitmap.CompressFormat.JPEG, 70, out)
+        "data:image/jpeg;base64," + android.util.Base64.encodeToString(out.toByteArray(), android.util.Base64.NO_WRAP)
+    }.getOrNull()
+
+    /** Previews on the first few photos and videos, as a phone sender adds them. */
+    fun withThumbs(files: List<FileItem>): List<FileItem> {
+        var n = 0
+        return files.map { f -> if (n < 4 && (f.mime.startsWith("image/") || f.mime.startsWith("video/"))) f.copy(thumb = sampleThumb(n++)) else f }
+    }
 
     fun photos() = listOf(
         file("IMG_2041.jpg", 4_200_000, "image/jpeg"),
@@ -284,7 +333,23 @@ class FakeEngine : Engine {
         emit(EngineEvent.Incoming(r))
         return r
     }
-    fun simTrustAsk(deviceId: String = "d-studio") = emit(EngineEvent.TrustAsk(TrustRequest(deviceId, TRUST_CHECK, System.currentTimeMillis())))
+    /** A trusted, offline device reinstalled: a new key, the same name, type and system, asking to be trusted. */
+    fun simReinstall(oldId: String): String {
+        val old = devices.first { it.id == oldId }
+        val fresh = old.copy(id = "$oldId-new", trusted = false, autoAccept = false, reachable = true, nearby = true, route = Route.Nearby)
+        devices = devices + fresh
+        emit(EngineEvent.DeviceChanged(fresh))
+        simTrustAsk(fresh.id)
+        return fresh.id
+    }
+
+    fun simTrustAsk(deviceId: String = "d-studio") {
+        // Like the engine: an offline trusted device just like it is most likely it before a reinstall.
+        val d = devices.find { it.id == deviceId }
+        val twin = d?.let { n -> devices.find { it.id != n.id && it.trusted && !it.reachable && it.name == n.name && it.kind == n.kind && it.os == n.os } }
+        asked[deviceId] = twin?.id
+        emit(EngineEvent.TrustAsk(TrustRequest(deviceId, TRUST_CHECK, System.currentTimeMillis(), twin?.id)))
+    }
     /** A browser opens the shared link: asking, or (with [state] and [done]) let in and downloading. */
     fun simVisitor(label: String = "Chrome on Android", address: String = "192.168.1.23", state: VisitorState = VisitorState.Asking, done: Double = 0.0, downloads: Int = 0) {
         val share = link ?: return

@@ -180,6 +180,7 @@ impl Engine {
                     name,
                     size: meta.len(),
                     folder,
+                    thumb: None,
                 },
                 zip_name,
                 modified: meta.modified().ok(),
@@ -481,6 +482,18 @@ impl Engine {
     }
 
     async fn send_file(&self, stream: &mut TcpStream, id: &str, cookie: Option<&str>, i: usize, range: Option<String>, head_only: bool) -> std::io::Result<()> {
+        // Check approval first so unapproved visitors cannot probe file counts or sizes.
+        let allowed = {
+            let st = self.st();
+            st.share
+                .as_ref()
+                .filter(|h| h.id == id && !h.closing())
+                .and_then(|h| h.by_cookie(cookie))
+                .is_some_and(|v| v.view.state == VisitorState::Allowed)
+        };
+        if !allowed {
+            return respond(stream, 403, "text/plain; charset=utf-8", &[], b"Not let in", head_only).await;
+        }
         let file = {
             let st = self.st();
             st.share
@@ -1098,6 +1111,7 @@ mod tests {
                     size: body.len() as u64,
                     mime: String::new(),
                     folder: folder.map(String::from),
+                    thumb: None,
                 },
                 modified: Some(std::time::SystemTime::now()),
             });
@@ -1154,6 +1168,7 @@ mod tests {
                     size,
                     mime: String::new(),
                     folder: None,
+                    thumb: None,
                 },
                 modified: None,
             })

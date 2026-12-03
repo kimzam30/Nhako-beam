@@ -1,6 +1,7 @@
 //! The engine: one iroh endpoint, the device list, transfers and requests, and the public API
 //! that mirrors the app's `Engine` contract (`desktop/src/lib/engine/types.ts`).
 
+use crate::sync::Locked;
 use std::{
     collections::{BTreeMap, HashMap, HashSet, VecDeque},
     path::{Path, PathBuf},
@@ -34,7 +35,7 @@ use crate::{
     text,
     types::{self, *},
     wake,
-    wire::{self, Answer, ClientHello, Ctrl, DeclineReason, DeviceInfo, FileMeta, FileState, Folders, HelloExt, Intent, Offer, ServerHello, TransferId},
+    wire::{self, Answer, ClientHello, Ctrl, DeclineReason, DeviceInfo, FileMeta, FileState, Folders, HelloExt, Intent, Offer, ServerHello, Thumb, TransferId},
 };
 
 /// A file to send: where it is, the name it's sent under, and for a file inside a folder being
@@ -44,6 +45,9 @@ pub struct Outgoing {
     pub path: PathBuf,
     pub name: String,
     pub folder: Option<String>,
+    /// A small JPEG preview the app made of it (photos, and videos on Android), sent with the
+    /// request. See [`wire::Thumb`]; one that's too big or isn't a JPEG is left out.
+    pub thumb: Option<Thumb>,
 }
 
 /// The longest text sent as text, in bytes of UTF-8 (64 KiB). Longer text goes as a file.
@@ -231,6 +235,8 @@ pub(crate) struct Tx {
     pub temp: Option<PathBuf>,
     /// Receiver of folders: the folders made for them in the save folder, cleared out if cancelled.
     pub folders: Vec<PathBuf>,
+    /// Sender: previews to send with the request.
+    pub thumbs: Vec<Thumb>,
 }
 
 impl Tx {
@@ -363,6 +369,8 @@ pub(crate) struct Inner {
     pub code_task: Mutex<Option<JoinHandle<()>>>,
     /// The app is on screen (see `set_foreground`).
     foreground: std::sync::atomic::AtomicBool,
+    /// Wakes the background timers when the app comes back on screen, so they speed up at once.
+    woke: tokio::sync::Notify,
     /// Connections turned away by `peer_allowed`, for Copy diagnostics.
     pub(crate) turned_away: std::sync::atomic::AtomicU64,
 }
@@ -397,12 +405,24 @@ pub fn parse_device_id(s: &str) -> Option<EndpointId> {
     EndpointId::from_str(s.trim()).ok()
 }
 
-/// How often the beacon says "I'm here" once settled.
+/// How often the beacon says "I'm here" once settled (on screen, and in the background).
 const ANNOUNCE_EVERY: Duration = Duration::from_secs(30);
+const ANNOUNCE_IN_BACKGROUND: Duration = Duration::from_secs(120);
 /// The gap between the asks in a burst.
 const ASK_AGAIN: Duration = Duration::from_secs(2);
 /// How often the beacon looks for new network adapters (Wi-Fi joined, cable plugged in).
 const ADAPTERS_EVERY: Duration = Duration::from_secs(10);
+/// The same in the background. Android also says when the network changes (`network_changed`),
+/// so this is only the fallback there.
+const ADAPTERS_IN_BACKGROUND: Duration = Duration::from_secs(60);
+/// How often the housekeeping loop wakes on screen, and in the background or tray.
+const HOUSEKEEPING_EVERY: Duration = Duration::from_secs(15);
+const HOUSEKEEPING_IN_BACKGROUND: Duration = Duration::from_secs(60);
+/// How often the free space is read in the background.
+const FREE_SPACE_IN_BACKGROUND: Duration = Duration::from_secs(60);
+/// Your own server is checked this often while something is wrong with it, and otherwise.
+const SERVER_RECHECK_PROBLEM: Duration = Duration::from_secs(30);
+const SERVER_RECHECK: Duration = Duration::from_secs(300);
 /// How often the beacon joins its multicast group again on every adapter.
 const REJOIN_EVERY: Duration = Duration::from_secs(300);
 /// How long a connection from a device this one doesn't know may take to move onto a
@@ -556,6 +576,7 @@ impl Engine {
             tasks: Mutex::new(Vec::new()),
             code_task: Mutex::new(None),
             foreground: std::sync::atomic::AtomicBool::new(true),
+            woke: tokio::sync::Notify::new(),
             turned_away: std::sync::atomic::AtomicU64::new(0),
         };
         let engine = Self { inner: Arc::new(inner) };
@@ -573,11 +594,11 @@ impl Engine {
     pub async fn stop(&self) {
         self.cancel_code();
         self.stop_link();
-        let code_task = self.inner.code_task.lock().expect("code task lock").take();
+        let code_task = self.inner.code_task.locked().take();
         if let Some(t) = code_task {
             let _ = tokio::time::timeout(Duration::from_secs(3), t).await;
         }
-        for h in self.inner.tasks.lock().expect("tasks lock").drain(..) {
+        for h in self.inner.tasks.locked().drain(..) {
             h.abort();
         }
         self.inner.endpoint.close().await;
@@ -787,6 +808,7 @@ impl Engine {
                 path: path.clone(),
                 name: name.clone(),
                 folder: None,
+                thumb: None,
             })
             .collect();
         self.send_files(device, &out)
@@ -820,6 +842,7 @@ impl Engine {
             path: path.clone(),
             name: name.into(),
             folder: None,
+            thumb: None,
         };
         self.start_send(device, &[file], Some(body.to_string()), Some(path.clone())).inspect_err(|_| {
             let _ = std::fs::remove_file(&path);
@@ -860,6 +883,7 @@ impl Engine {
                 name,
                 size: meta.len(),
                 folder: f.folder.as_deref().and_then(files::safe_folder).map(|p| p.join("/")),
+                thumb: None,
             });
             src.push(SrcFile {
                 path: f.path.clone(),
@@ -870,6 +894,13 @@ impl Engine {
         let id: TransferId = rand::random();
         let route = self.st().devices.get(&peer).and_then(|d| d.route).unwrap_or(Route::Relayed);
         let mut tx = new_tx(id, TransferDirection::Send, peer, items, route, TxSide::Send(src), TransferStatus::Connecting);
+        tx.thumbs = files
+            .iter()
+            .enumerate()
+            .filter_map(|(i, f)| f.thumb.clone().map(|t| Thumb { file: i as u32, ..t }))
+            .filter(Thumb::looks_valid)
+            .take(wire::THUMBS_MAX)
+            .collect();
         tx.t.text = text;
         tx.temp = temp;
         self.st().transfers.insert(id, tx);
@@ -1173,6 +1204,54 @@ impl Engine {
         });
     }
 
+    /// Downloads and verifies the pending update (SHA-256 + minisign), emitting `UpdateProgress`,
+    /// then `UpdateReady { version, path }` or `UpdateFailed { version, reason }`.
+    pub fn download_update(&self, target: Option<String>) -> Result<(), String> {
+        let url = self.inner.cfg.update_url.clone().ok_or("updates are managed by your store")?;
+        let found = self.update_found().ok_or("no update available")?;
+        let dest_dir = self.inner.cfg.config_dir.join("updates");
+        let e = self.clone();
+        tokio::spawn(async move {
+            let version = found.version.clone();
+            let info = if found.asset_url.is_some() && target.is_none() {
+                found
+            } else {
+                match crate::update::check_for(&url, env!("CARGO_PKG_VERSION"), target.as_deref()).await {
+                    Ok(Some(u)) => u,
+                    Ok(None) => {
+                        e.emit(EngineEvent::UpdateFailed {
+                            version,
+                            reason: "no installer found for this device".into(),
+                        });
+                        return;
+                    }
+                    Err(reason) => {
+                        e.emit(EngineEvent::UpdateFailed { version, reason });
+                        return;
+                    }
+                }
+            };
+            let v_prog = version.clone();
+            let e_prog = e.clone();
+            match crate::update::download_and_verify(&info, &dest_dir, crate::update::public_key(), move |done, total| {
+                e_prog.emit(EngineEvent::UpdateProgress {
+                    version: v_prog.clone(),
+                    done_bytes: done,
+                    total_bytes: total,
+                });
+            })
+            .await
+            {
+                Ok(path) => e.emit(EngineEvent::UpdateReady {
+                    version,
+                    path: path.to_string_lossy().into_owned(),
+                }),
+                Err(reason) => e.emit(EngineEvent::UpdateFailed { version, reason }),
+            }
+        });
+        Ok(())
+    }
+
     /// This device's wake token (Android, from Firebase), or `None` when push isn't available.
     /// Trusted devices get it in the next hello.
     pub fn set_wake_token(&self, token: Option<String>) {
@@ -1216,15 +1295,15 @@ impl Engine {
     // ---------- internals ----------
 
     pub(crate) fn st(&self) -> MutexGuard<'_, St> {
-        self.inner.st.lock().expect("engine state lock")
+        self.inner.st.locked()
     }
 
     pub(crate) fn store(&self) -> MutexGuard<'_, Store> {
-        self.inner.store.lock().expect("store lock")
+        self.inner.store.locked()
     }
 
     fn history_lock(&self) -> MutexGuard<'_, History> {
-        self.inner.history.lock().expect("history lock")
+        self.inner.history.locked()
     }
 
     pub(crate) fn emit(&self, e: EngineEvent) {
@@ -1233,7 +1312,7 @@ impl Engine {
 
     pub(crate) fn spawn_bg(&self, fut: impl Future<Output = ()> + Send + 'static) {
         let h = tokio::spawn(fut);
-        let mut tasks = self.inner.tasks.lock().expect("tasks lock");
+        let mut tasks = self.inner.tasks.locked();
         tasks.retain(|t| !t.is_finished());
         tasks.push(h);
     }
@@ -1614,11 +1693,17 @@ impl Engine {
         let mut heard: HashMap<EndpointId, Instant> = HashMap::new();
         let mut replied: HashMap<std::net::IpAddr, Instant> = HashMap::new();
         let mut asks_left = 3u8;
+        let announce_every = |e: &Self| if e.is_foreground() { ANNOUNCE_EVERY } else { ANNOUNCE_IN_BACKGROUND };
         let mut announce_at = tokio::time::Instant::now();
-        let mut adapters_at = tokio::time::Instant::now() + ADAPTERS_EVERY;
+        let adapters_every = |e: &Self| if e.is_foreground() { ADAPTERS_EVERY } else { ADAPTERS_IN_BACKGROUND };
+        let mut adapters_at = tokio::time::Instant::now() + adapters_every(&self);
         let mut rejoin_at = tokio::time::Instant::now() + REJOIN_EVERY;
         loop {
             tokio::select! {
+                _ = self.inner.woke.notified() => {
+                    adapters_at = tokio::time::Instant::now();
+                    announce_at = tokio::time::Instant::now();
+                }
                 got = b.recv() => {
                     let (p, from) = match got {
                         Ok(r) => r,
@@ -1652,8 +1737,12 @@ impl Engine {
                     announce_at = tokio::time::Instant::now();
                 }
                 _ = tokio::time::sleep_until(adapters_at) => {
-                    adapters_at = tokio::time::Instant::now() + ADAPTERS_EVERY;
-                    if b.refresh_adapters() {
+                    adapters_at = tokio::time::Instant::now() + adapters_every(&self);
+                    let b_clone = b.clone();
+                    let changed = tokio::task::spawn_blocking(move || b_clone.refresh_adapters())
+                        .await
+                        .unwrap_or(false);
+                    if changed {
                         asks_left = 3;
                         announce_at = tokio::time::Instant::now();
                         rejoin_at = tokio::time::Instant::now() + REJOIN_EVERY;
@@ -1666,7 +1755,7 @@ impl Engine {
                 _ = tokio::time::sleep_until(announce_at) => {
                     b.announce(asks_left > 0).await;
                     asks_left = asks_left.saturating_sub(1);
-                    announce_at = tokio::time::Instant::now() + if asks_left > 0 { ASK_AGAIN } else { ANNOUNCE_EVERY };
+                    announce_at = tokio::time::Instant::now() + if asks_left > 0 { ASK_AGAIN } else { announce_every(&self) };
                     let now = Instant::now();
                     let quiet: Vec<EndpointId> = heard.iter().filter(|(_, t)| now - **t > QUIET_AFTER).map(|(id, _)| *id).collect();
                     for id in quiet {
@@ -1732,6 +1821,7 @@ impl Engine {
         if on && !was {
             debug!("back on screen: checking devices");
             self.check_trusted(Duration::from_secs(10));
+            self.inner.woke.notify_waiters();
         }
     }
 
@@ -1745,14 +1835,18 @@ impl Engine {
     }
 
     /// Free space every 15 s (every minute in the background), trusted devices every 60 s (every
-    /// 5 minutes in the background), skipping any just checked because it was seen nearby.
+    /// 5 minutes in the background), skipping any just checked because it was seen nearby. In the
+    /// background it wakes once a minute instead of every 15 s, and coming back on screen wakes it.
     async fn housekeeping_loop(self) {
-        let mut tick = 0u64;
         let mut trusted_checked = Instant::now();
+        let mut free_checked: Option<Instant> = None;
+        // The first own-server check comes a full interval after start, as before.
+        let mut server_checked = Instant::now();
         loop {
             let foreground = self.is_foreground();
             let dir = self.save_dir();
-            let free = if foreground || tick.is_multiple_of(4) {
+            let free = if foreground || free_checked.is_none_or(|t| t.elapsed() >= FREE_SPACE_IN_BACKGROUND) {
+                free_checked = Some(Instant::now());
                 tokio::task::spawn_blocking(move || files::free_space(&dir)).await.ok().flatten()
             } else {
                 None
@@ -1768,9 +1862,13 @@ impl Engine {
                     self.emit(EngineEvent::FreeSpace { bytes });
                 }
             }
-            // Your own server: every 30 s while something is wrong, every 5 minutes otherwise.
-            let server_every = if self.st().server_problem.is_some() { 2 } else { 20 };
-            if tick > 0 && tick.is_multiple_of(server_every) && matches!(self.inner.network, Network::Own(_)) {
+            let server_every = if self.st().server_problem.is_some() {
+                SERVER_RECHECK_PROBLEM
+            } else {
+                SERVER_RECHECK
+            };
+            if server_checked.elapsed() >= server_every && matches!(self.inner.network, Network::Own(_)) {
+                server_checked = Instant::now();
                 let e = self.clone();
                 tokio::spawn(async move {
                     e.check_own_server().await;
@@ -1782,8 +1880,15 @@ impl Engine {
                 trusted_checked = Instant::now();
                 self.check_trusted(every);
             }
-            tick += 1;
-            tokio::time::sleep(Duration::from_secs(15)).await;
+            let nap = if self.is_foreground() {
+                HOUSEKEEPING_EVERY
+            } else {
+                HOUSEKEEPING_IN_BACKGROUND
+            };
+            tokio::select! {
+                _ = tokio::time::sleep(nap) => {}
+                _ = self.inner.woke.notified() => {}
+            }
         }
     }
 
@@ -1899,10 +2004,20 @@ impl Engine {
                     name,
                     size: f.size,
                     folder: folders.as_ref().and_then(|d| d.of(i)).and_then(files::safe_folder).map(|p| p.join("/")),
+                    thumb: None,
                 }
             })
             .collect();
         let total: u64 = items.iter().map(|f| f.size).sum();
+        // Previews go on the request only, not the transfer: History never keeps them.
+        let mut shown = items.clone();
+        if body.is_none() {
+            for t in ext.thumbs.unwrap_or_default().into_iter().filter(Thumb::looks_valid).take(wire::THUMBS_MAX) {
+                if let Some(f) = shown.get_mut(t.file as usize) {
+                    f.thumb = Some(format!("data:image/jpeg;base64,{}", data_encoding::BASE64.encode(&t.jpeg)));
+                }
+            }
+        }
         let request_id = wire::transfer_id_str(&offer.id);
         let auto = self.store().trusted(&peer).is_some_and(|t| t.auto_accept);
 
@@ -1910,7 +2025,7 @@ impl Engine {
         let request = (!auto).then(|| IncomingRequest {
             id: request_id.clone(),
             device_id: device_id(&peer),
-            files: items.clone(),
+            files: shown,
             total_bytes: total,
             received_at: now_ms(),
             text: body.clone(),
@@ -2129,6 +2244,7 @@ impl Engine {
                 HelloExt {
                     folders: folders_of(&tx.t.files),
                     text: tx.t.text.clone(),
+                    thumbs: (!tx.thumbs.is_empty()).then(|| tx.thumbs.clone()),
                     ..HelloExt::default()
                 },
             )
@@ -2335,7 +2451,22 @@ impl Engine {
             if let Ok((conn, mut send, mut frames)) = self.open(peer, Intent::Resume { id }, &HelloExt::default()).await {
                 match next_frame::<Answer>(&mut frames, Duration::from_secs(10)).await {
                     Ok(Answer::Accept { files }) => {
-                        self.with_tx(&id, |tx| tx.t.status = TransferStatus::Transferring);
+                        // What the receiver already has counts before "Transferring" shows, so
+                        // the progress never steps back to an older count for a moment.
+                        self.with_tx(&id, |tx| {
+                            if files.len() == tx.t.files.len() {
+                                let have: Vec<u64> = files
+                                    .iter()
+                                    .zip(&tx.t.files)
+                                    .map(|(s, f)| match s {
+                                        FileState::Verified => f.size,
+                                        FileState::Have(n) => (*n).min(f.size),
+                                    })
+                                    .collect();
+                                tx.set_have(&have);
+                            }
+                            tx.t.status = TransferStatus::Transferring;
+                        });
                         self.emit_tx(&id, true);
                         return self.run_session_with(id, conn, send, frames, Some(files), cmd_rx, epoch).await;
                     }
@@ -2575,6 +2706,7 @@ fn new_tx(id: TransferId, direction: TransferDirection, peer: EndpointId, files:
         marks: Default::default(),
         temp: None,
         folders: vec![],
+        thumbs: vec![],
     }
 }
 

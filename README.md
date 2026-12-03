@@ -16,10 +16,6 @@
 
 [Features](#features) · [Install](#install) · [How it works](#how-it-works) · [Self-hosting](#run-your-own-server) · [Development](#development) · [Brand kit](#brand-kit)
 
-<br>
-
-<img src="docs/brand/posters/nhako-beam-poster-hero-16x9.png" alt="Nhako Beam. Send anything. Straight to them. Open source file transfer that goes device to device." width="100%">
-
 </div>
 
 <br>
@@ -111,11 +107,6 @@ It's an open alternative to apps like Blip.
 </td>
 </tr>
 </table>
-
-<div align="center">
-<img src="docs/brand/posters/nhako-beam-poster-features-16x9.png" alt="Fast. Private. Yours. Direct peer to peer, end to end encrypted, no size limits, resumes on its own." width="49%">
-<img src="docs/brand/posters/nhako-beam-poster-no-cloud-16x9.png" alt="No cloud in between. Nhako Beam sends files from one device to another, directly." width="49%">
-</div>
 
 ## Install
 
@@ -241,8 +232,8 @@ cd android && ./gradlew testDebugUnitTest
 | [`android/`](android) | The Android app (Kotlin, Jetpack Compose) |
 | [`relay/`](relay) | Your own relay and lookup server (Docker) |
 | [`wake/`](wake) | The optional wake service for phones (Cloudflare Worker, Firebase push) |
-| [`design/`](design) | Design tokens and the sound generator, built for both apps |
-| [`docs/`](docs) | Design system, screens and states, UI copy, motion spec, protocol, brand kit |
+| [`design/`](design) | Design tokens, sounds, the mascot and the room art, each built by its own `build.mjs` for both apps |
+| [`docs/`](docs) | Building, releasing, the protocol and the brand kit |
 | [`scripts/`](scripts) | Local build scripts and the open source licenses list |
 
 ## Project status
@@ -273,44 +264,6 @@ S24+, Z Flip5 and Tab S9 FE.
 
 **Next:** more real-device testing (especially across the internet), signed Windows builds, and a
 Play Store release.
-
-## Media
-
-### Launch video
-
-<div align="center">
-<a href="docs/brand/video/nhako-beam-launch-16x9.mp4">
-  <img src="docs/brand/video/nhako-beam-launch-16x9-cover.png" alt="Watch the Nhako Beam launch video" width="80%">
-</a>
-<br>
-<sub>Click to watch. Also in
-<a href="docs/brand/video/nhako-beam-launch-1x1.mp4">1:1</a>,
-<a href="docs/brand/video/nhako-beam-launch-4x5.mp4">4:5</a> and
-<a href="docs/brand/video/nhako-beam-launch-9x16.mp4">9:16</a>.</sub>
-</div>
-
-### Posters
-
-<div align="center">
-<img src="docs/brand/posters/nhako-beam-poster-hero-9x16.png" alt="Hero poster, 9:16" width="32%">
-<img src="docs/brand/posters/nhako-beam-poster-features-9x16.png" alt="Features poster, 9:16" width="32%">
-<img src="docs/brand/posters/nhako-beam-poster-no-cloud-9x16.png" alt="No cloud poster, 9:16" width="32%">
-</div>
-
-<details>
-<summary><b>Every poster and size</b></summary>
-<br>
-
-| Poster | 16:9 | 1:1 | 4:5 | 9:16 |
-|---|---|---|---|---|
-| Hero | [PNG](docs/brand/posters/nhako-beam-poster-hero-16x9.png) | [PNG](docs/brand/posters/nhako-beam-poster-hero-1x1.png) | [PNG](docs/brand/posters/nhako-beam-poster-hero-4x5.png) | [PNG](docs/brand/posters/nhako-beam-poster-hero-9x16.png) |
-| Features | [PNG](docs/brand/posters/nhako-beam-poster-features-16x9.png) | [PNG](docs/brand/posters/nhako-beam-poster-features-1x1.png) | [PNG](docs/brand/posters/nhako-beam-poster-features-4x5.png) | [PNG](docs/brand/posters/nhako-beam-poster-features-9x16.png) |
-| No cloud | [PNG](docs/brand/posters/nhako-beam-poster-no-cloud-16x9.png) | [PNG](docs/brand/posters/nhako-beam-poster-no-cloud-1x1.png) | [PNG](docs/brand/posters/nhako-beam-poster-no-cloud-4x5.png) | [PNG](docs/brand/posters/nhako-beam-poster-no-cloud-9x16.png) |
-| Launch video | [MP4](docs/brand/video/nhako-beam-launch-16x9.mp4) | [MP4](docs/brand/video/nhako-beam-launch-1x1.mp4) | [MP4](docs/brand/video/nhako-beam-launch-4x5.mp4) | [MP4](docs/brand/video/nhako-beam-launch-9x16.mp4) |
-
-GitHub social preview (1280x640): [nhako-beam-github-social-preview.png](docs/brand/posters/nhako-beam-github-social-preview.png)
-
-</details>
 
 ## Brand kit
 
@@ -345,15 +298,22 @@ icon size, the Android launcher vectors and the logo lockups here.
 | Yellow | `#FFD23F` | Highlights. Never as text on white |
 | Ink | `#0B1B33` | The wordmark on light backgrounds |
 
-"Light" logos are for light backgrounds, "dark" logos for dark ones. The design system, motion
-spec and UI copy are in [`docs/design/`](docs/design).
+"Light" logos are for light backgrounds, "dark" logos for dark ones.
 
 ## Contributing
 
 Issues and pull requests are welcome. Before opening a pull request, please run the
-[checks](#development). A few things are kept in step across the codebase (the JSON contract, UI
-copy, design tokens, sounds and app behavior on desktop and Android); [CLAUDE.md](CLAUDE.md)
-lists them.
+[checks](#development). A few things are kept in step across the codebase:
+
+- **The JSON contract:** `core/src/types.rs`, `desktop/src/lib/engine/types.ts` and
+  `android/.../model/Contract.kt` change together.
+- **UI text:** `desktop/src/lib/copy.ts` is the only source. Run `node android/tools/shared-assets.mjs`
+  after editing it.
+- **Tokens, sounds, mascot and room:** edit the source in `design/`, then `npm run tokens`,
+  `sounds`, `mascot` or `room` in `desktop/`. The build output is committed.
+- **Behavior:** `desktop/src/lib/state/app.svelte.ts` and `android/.../state/AppState.kt` are twins.
+- **Version:** only through `node scripts/bump-version.mjs <version>`.
+- **Licenses:** run `node scripts/licenses.mjs` after changing dependencies.
 
 ## License
 
@@ -369,8 +329,7 @@ licensed as above, without any additional terms.
 
 Built on [iroh](https://iroh.computer) by n0, [Tauri](https://tauri.app),
 [Svelte](https://svelte.dev), [Jetpack Compose](https://developer.android.com/compose) and
-[UniFFI](https://github.com/mozilla/uniffi-rs). Icons from [Phosphor](https://phosphoricons.com),
-type in [Inter](https://rsms.me/inter/).
+[UniFFI](https://github.com/mozilla/uniffi-rs). Type in [Inter](https://rsms.me/inter/).
 
 <div align="center">
 <br>

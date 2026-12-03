@@ -1,6 +1,7 @@
 //! The desktop part around the engine: the tray icon, keeping the app running when its window is
 //! closed (so files can still arrive), and notifications while nobody is looking at the window.
 
+use nhako_core::sync::Locked;
 use std::{
     path::{Path, PathBuf},
     sync::{
@@ -121,6 +122,7 @@ pub fn show_window<R: Runtime>(app: &AppHandle<R>) {
         let _ = w.show();
         keep_on_screen(&w);
         let _ = w.set_focus();
+        app.state::<Host>().sync_foreground(app);
     }
 }
 
@@ -202,8 +204,14 @@ pub fn on_window_event<R: Runtime>(window: &Window<R>, event: &WindowEvent) {
         // Like any tray popover: it goes away when you click elsewhere.
         if matches!(event, WindowEvent::Focused(false)) {
             let _ = window.hide();
+            window.state::<Host>().sync_foreground(window.app_handle());
+        } else if matches!(event, WindowEvent::Focused(true)) {
+            window.state::<Host>().sync_foreground(window.app_handle());
         }
         return;
+    }
+    if matches!(event, WindowEvent::Focused(_) | WindowEvent::Resized(_) | WindowEvent::Destroyed) {
+        window.state::<Host>().sync_foreground(window.app_handle());
     }
     let WindowEvent::CloseRequested { api, .. } = event else { return };
     if window.label() != "main" {
@@ -217,6 +225,7 @@ pub fn on_window_event<R: Runtime>(window: &Window<R>, event: &WindowEvent) {
         return;
     }
     let _ = window.hide();
+    window.state::<Host>().sync_foreground(app);
     if !shell.told_about_tray.swap(true, Ordering::Relaxed) {
         shell.save();
         notify(
@@ -316,7 +325,7 @@ impl Shell {
             return;
         }
         {
-            let mut q = self.send_queue.lock().expect("send queue lock");
+            let mut q = self.send_queue.locked();
             if q.1 != label {
                 q.0.clear();
             }
@@ -365,7 +374,7 @@ impl Shell {
 #[tauri::command]
 pub fn take_send_paths(window: tauri::WebviewWindow, shell: State<'_, Shell>, host: State<'_, Host>) -> Vec<PathBuf> {
     let paths = {
-        let mut q = shell.send_queue.lock().expect("send queue lock");
+        let mut q = shell.send_queue.locked();
         if q.1 != window.label() {
             return Vec::new();
         }

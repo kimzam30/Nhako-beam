@@ -1,5 +1,5 @@
 // Things that sit over the screen: the incoming request card, bottom sheets and toasts. Each one
-// follows the finger and leaves faster than it arrives (docs/design/motion-spec.md).
+// follows the finger and leaves faster than it arrives.
 package io.github.kimzam30.nhakobeam.ui.components
 
 import androidx.compose.animation.core.Animatable
@@ -28,6 +28,7 @@ import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
@@ -272,6 +273,8 @@ fun IncomingCard(app: AppState, request: IncomingRequest, modifier: Modifier = M
                     }
                     FileStack(request.files, 40.dp, text = text)
                 }
+                // What's coming, before you say yes. A stranger's stays blurred until tapped.
+                if (text == null) Previews(request.files, blurred = device?.trusted != true)
                 // Read it before deciding: the whole point of text arriving in the request.
                 if (text != null) {
                     BasicText(
@@ -371,12 +374,12 @@ fun NSheet(
     if (!visible && offset.value >= 1f) return
     Box(Modifier.fillMaxSize()) {
         Box(
-            Modifier.fillMaxSize().alpha((1 - offset.value).coerceIn(0f, 1f)).background(c.scrim)
+            Modifier.fillMaxSize().graphicsLayer { alpha = (1f - offset.value).coerceIn(0f, 1f) }.background(c.scrim)
                 // Tapping outside closes it. Not a button: a screen reader has Close and Back instead.
                 .pointerInput(onClose) { detectTapGestures { onClose() } },
         )
         Column(
-            Modifier.align(Alignment.BottomCenter).widthIn(max = 640.dp).fillMaxWidth()
+            Modifier.align(Alignment.BottomCenter).windowInsetsPadding(WindowInsets.statusBars).widthIn(max = 640.dp).fillMaxWidth()
                 .graphicsLayer {
                     heightPx = size.height
                     translationY = offset.value * size.height
@@ -526,8 +529,9 @@ private fun NotYoursBadge(key: String) {
             .padding(start = NhakoSpace.s2, end = NhakoSpace.s3, top = 2.dp, bottom = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        PhIcon("warning-circle", size = 14.dp, tint = c.warning, weight = IconWeight.Fill)
+        val ink = if (Nhako.dark) c.warning else Color(0xFF8A5300)
+        PhIcon("warning-circle", size = 14.dp, tint = ink, weight = IconWeight.Fill)
         Spacer(Modifier.width(NhakoSpace.s1))
-        BasicText(t("incoming.notYours"), style = NhakoType.caption.style(c.warning).copy(fontWeight = FontWeight(600)))
+        BasicText(t("incoming.notYours"), style = NhakoType.caption.style(ink).copy(fontWeight = FontWeight(600)))
     }
 }

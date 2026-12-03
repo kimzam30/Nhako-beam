@@ -68,6 +68,16 @@ class QuickSendActivity : ComponentActivity() {
         lifecycleScope.launch { follow() }
     }
 
+    override fun onStart() {
+        super.onStart()
+        if (nhako.app.started) nhako.app.engine.setForeground(true)
+    }
+
+    override fun onStop() {
+        super.onStop()
+        if (nhako.app.started && !nhako.background.foreground) nhako.app.engine.setForeground(false)
+    }
+
     /** Stages what was shared. Straight to [target] when one was picked in the share sheet. */
     private fun share(target: String?): Boolean {
         val app = nhako.app

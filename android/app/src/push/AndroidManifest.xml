@@ -1,6 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Merged into the app's manifest in every build except F-Droid's (-Pnhako.fdroid), which has no Firebase. -->
+<!-- Merged into the app's manifest in every build except F-Droid's (-Pnhako.fdroid), which has no Firebase or self-update. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- Allows one-click updates on GitHub APK builds. Omitted from F-Droid builds. -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <application>
         <!-- Wake-up pushes from your other devices (wake/README.md). Idle without Firebase set up. -->
         <service

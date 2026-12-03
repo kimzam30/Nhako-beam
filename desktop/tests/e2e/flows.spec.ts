@@ -1055,6 +1055,107 @@ test.describe('folders, text and trust (phase 14)', () => {
     await expect(page.getByTestId('sheet-trust-ask')).toHaveCount(0);
   });
 
+  test('send to several devices: tick, send to all, one card on Home', async ({ page }) => {
+    await ready(page, { speed: 0.2 });
+    await sim(page, 'stage-mixed');
+    await closePanel(page);
+    await page.evaluate(() => ((window as any).__nhako.app.sheet = { kind: 'send' }));
+    const go = page.getByTestId('send-many');
+    await expect(go).toBeDisabled();
+    await page.getByTestId('send-pick-d-aisyah').click();
+    await expect(go).toHaveText("Send to Aisyah's laptop");
+    // Once picking, a tap on a row ticks it instead of sending.
+    await page.getByTestId('send-row-d-phone').click();
+    await expect(page.getByTestId('send-pick-d-phone')).toHaveAttribute('aria-pressed', 'true');
+    await expect(go).toHaveText('Send to 2 devices');
+    await go.click();
+    await expect(page.getByTestId('sheet-send')).toHaveCount(0);
+    const card = page.locator('[data-testid^="group-"]').first();
+    await expect(card).toContainText('to 2 devices');
+    await expect(card.locator('[data-testid^="group-row-"]')).toHaveCount(2);
+    await card.getByTestId('group-cancel').click();
+    await expect(card.locator('[data-status="cancelled"]')).toHaveCount(2);
+  });
+
+  test('previews: what is coming shows before accepting, and a stranger stays blurred until tapped', async ({ page }) => {
+    await ready(page);
+    await sim(page, 'in-aisyah');
+    await closePanel(page);
+    const card = page.getByTestId('incoming-card');
+    await expect(card.getByTestId('previews').locator('img')).toHaveCount(3);
+    await expect(card.getByTestId('previews-reveal')).toHaveCount(0);
+    await card.getByTestId('previews-list').click();
+    await expect(card.getByText('Wedding highlights final final.mp4')).toBeVisible();
+    await card.getByTestId('decline').click();
+    await sim(page, 'in-studio');
+    await closePanel(page);
+    const stranger = page.getByTestId('incoming-card');
+    await expect(stranger.getByTestId('previews-reveal')).toBeVisible();
+    await stranger.getByTestId('previews-reveal').click();
+    await expect(stranger.getByTestId('previews-reveal')).toHaveCount(0);
+    await expect(stranger.getByText('+1')).toBeVisible();
+  });
+
+  test('previews: Send to shows the same ones the other device will see', async ({ page }) => {
+    await ready(page);
+    await sim(page, 'stage-photos');
+    await closePanel(page);
+    await page.evaluate(() => ((window as any).__nhako.app.sheet = { kind: 'send' }));
+    await expect(page.getByTestId('sheet-send').getByTestId('previews').locator('img')).toHaveCount(3);
+  });
+
+  test('a reinstalled device: Replace is picked, and the old entry goes', async ({ page }) => {
+    await ready(page);
+    await sim(page, 'trust-reinstall');
+    await closePanel(page);
+    await expect(page.getByTestId('trust-twin')).toContainText('This looks like Office laptop from before');
+    await expect(page.getByTestId('trust-replace')).toBeChecked();
+    await page.getByTestId('trust-yes').click();
+    await expect(page.getByTestId('sheet-paired')).toBeVisible();
+    await page.getByTestId('paired-continue').click();
+    const offices = await page.evaluate(() => (window as any).__nhako.app.devices.filter((d: any) => d.name === 'Office laptop').map((d: any) => d.id));
+    expect(offices).toHaveLength(1);
+    expect(offices[0]).not.toBe('d-office');
+  });
+
+  test('a reinstalled device: Keep both keeps the old entry, out of the room while the new one is online', async ({ page }, info) => {
+    // The phone-sized room doesn't show the offline laptop to start with.
+    test.skip(info.project.name !== 'desktop', 'room with space for it');
+    await ready(page);
+    await expect(page.getByTestId('orb-d-office')).toHaveCount(1);
+    await sim(page, 'trust-reinstall');
+    await closePanel(page);
+    await page.getByTestId('trust-keep').check();
+    await page.getByTestId('trust-yes').click();
+    await page.getByTestId('paired-continue').click();
+    await expect(page.getByTestId('orb-d-office')).toHaveCount(0);
+    await page.getByTestId('open-settings').click();
+    await expect(page.getByTestId('remove-d-office')).toBeVisible();
+  });
+
+  test('renaming waits for the bolt or Enter, and Escape undoes', async ({ page }) => {
+    await ready(page);
+    await page.getByTestId('open-settings').click();
+    const field = page.getByTestId('settings-name');
+    const before = await field.inputValue();
+    await expect(page.getByTestId('settings-name-save')).toHaveCount(0);
+    await field.fill('Desk PC');
+    await expect(page.getByTestId('settings-name-save')).toBeEnabled();
+    await field.press('Escape');
+    await expect(field).toHaveValue(before);
+    await expect(page.getByTestId('settings')).toBeVisible();
+    await field.fill('   ');
+    await expect(page.getByTestId('settings-name-save')).toBeDisabled();
+    await expect(page.getByText("A name can't be empty.")).toBeVisible();
+    await field.fill('Desk PC');
+    await page.getByTestId('settings-name-save').click();
+    await expect(page.getByText('Saved. Your other devices see it next time they connect.')).toBeVisible();
+    expect(await page.evaluate(() => (window as any).__nhako.app.selfName)).toBe('Desk PC');
+    await field.fill('Desk PC 2');
+    await field.press('Enter');
+    expect(await page.evaluate(() => (window as any).__nhako.app.selfName)).toBe('Desk PC 2');
+  });
+
   test('off Wi-Fi: a banner, and an empty radar says why and offers a code', async ({ page }) => {
     await ready(page);
     await sim(page, 'lan-off');

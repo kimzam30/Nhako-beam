@@ -42,6 +42,8 @@ import io.github.kimzam30.nhakobeam.ui.summarizeFiles
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.launch
 
 /** In order of depth: going to a later one slides forward, an earlier one back. */
@@ -66,7 +68,7 @@ sealed interface Sheet {
     /** This device asked another to trust it; [check] arrives once the other device has the ask. */
     data class TrustWait(val deviceId: String, val check: String? = null) : Sheet
     /** Another device asks to trust this one. */
-    data class TrustAsk(val deviceId: String, val check: String) : Sheet
+    data class TrustAsk(val deviceId: String, val check: String, val replaces: String? = null) : Sheet
     /** Text that was sent or received (a transfer, or a History entry). */
     data class TextSheet(val id: String) : Sheet
     /** The link being shared: its QR, who opened it, Stop. */
@@ -97,6 +99,8 @@ interface PlatformHooks {
     /** Puts text on the clipboard. False if it couldn't. */
     fun writeClipboard(text: String): Boolean = false
     fun openLink(url: String) {}
+    /** Installs a verified APK update via PackageInstaller. */
+    fun installUpdate(path: String): Result<Unit> = Result.failure(UnsupportedOperationException("Not supported"))
     /** Android lets the app run in the background as it likes (no battery limits on it). */
     fun backgroundAllowed(): Boolean = true
     /** Asks Android to stop limiting the app in the background (one system prompt). */
@@ -107,7 +111,13 @@ interface PlatformHooks {
  * Everything the app shows: what the engine reports plus what the UI is doing. The Kotlin twin of
  * desktop/src/lib/state/app.svelte.ts, so both apps behave the same.
  */
-class AppState(val engine: Engine, val prefs: Prefs, private val scope: CoroutineScope) {
+/** With no touch or news for this long, everything that moves for its own sake holds still. */
+const val STILL_AFTER_MS = 30_000L
+
+/** Transfers that keep the room awake: anything on its way, not one paused. */
+private val MOVING = setOf(TransferStatus.Waiting, TransferStatus.Connecting, TransferStatus.Transferring, TransferStatus.Reconnecting)
+
+class AppState(val engine: Engine, val prefs: Prefs, private val scope: CoroutineScope, private val stillAfterMs: Long = STILL_AFTER_MS) {
     var platform: PlatformHooks = object : PlatformHooks {}
     /** Called after each engine event has been applied (notifications, the transfer service). */
     var afterEvent: (EngineEvent) -> Unit = {}
@@ -164,6 +174,15 @@ class AppState(val engine: Engine, val prefs: Prefs, private val scope: Coroutin
     var toasts by mutableStateOf(listOf<Toast>())
     /** Bumped to make a device orb play its bouncy pulse. */
     var pulse by mutableStateOf(mapOf<String, Int>())
+    /** Toast notification state for one-click updates. */
+    sealed interface UpdateState {
+        data object Idle : UpdateState
+        data class Downloading(val doneBytes: Long, val totalBytes: Long) : UpdateState
+        data class Ready(val path: String) : UpdateState
+        data class Failed(val reason: String) : UpdateState
+    }
+    var updateState by mutableStateOf<UpdateState>(UpdateState.Idle)
+
     /** Transfers the user dismissed. */
     var dismissed by mutableStateOf(setOf<String>())
     var connection by mutableStateOf<Connection>(Connection.Public)
@@ -219,10 +238,43 @@ class AppState(val engine: Engine, val prefs: Prefs, private val scope: Coroutin
     private val acceptedHere = mutableSetOf<String>()
     private var eventsJob: Job? = null
 
+    /**
+     * Nothing has happened for a while: the room, pulses and the 3D bolt hold still to save the
+     * battery. Any touch, new device, request or transfer wakes them ([poke]). Desktop's
+     * app.svelte.ts has the same rule.
+     */
+    var still by mutableStateOf(false)
+        private set
+    private var stillJob: Job? = null
+
+    /** Something happened: wake up, and hold still again after [STILL_AFTER_MS] of quiet. */
+    fun poke() {
+        still = false
+        stillJob?.cancel()
+        stillJob = scope.launch {
+            do delay(stillAfterMs) while (transfers.any { it.status in MOVING })
+            still = true
+        }
+    }
+
+    /**
+     * News worth seeing wakes the room: a device that appears or comes back, a request, a trust
+     * ask, a transfer that starts or changes state. Not the engine's routine checks, which change a
+     * device's route every few seconds, and not progress. The list still updates while it's still.
+     */
+    private fun isNews(e: EngineEvent): Boolean = when (e) {
+        is EngineEvent.DeviceChanged -> device(e.device.id).let { was -> was == null || (e.device.reachable && !was.reachable) || e.device.trusted != was.trusted }
+        is EngineEvent.TransferChanged -> transfers.find { it.id == e.transfer.id }.let { was -> was == null || was.status != e.transfer.status }
+        is EngineEvent.Incoming, is EngineEvent.IncomingWithdrawn, is EngineEvent.Paired, is EngineEvent.TrustAsk, is EngineEvent.TrustWaiting,
+        is EngineEvent.TrustEnded, is EngineEvent.Code, is EngineEvent.LinkShareChanged, is EngineEvent.Update -> true
+        else -> false
+    }
+
     /** Listens to the engine, reads the saved settings and, once onboarded, starts the engine. */
     fun init() {
         if (eventsJob != null) return
         eventsJob = scope.launch { engine.events.collect { onEvent(it) } }
+        poke()
         scope.launch {
             runCatching { connection = engine.getConnection() }
             runCatching { lanDiscovery = engine.getLanDiscovery() }
@@ -254,6 +306,7 @@ class AppState(val engine: Engine, val prefs: Prefs, private val scope: Coroutin
     }
 
     fun onEvent(e: EngineEvent) {
+        if (isNews(e)) poke()
         when (e) {
             is EngineEvent.Discovery -> discovery = e.state
             is EngineEvent.DeviceChanged -> {
@@ -293,13 +346,19 @@ class AppState(val engine: Engine, val prefs: Prefs, private val scope: Coroutin
             is EngineEvent.TrustAsk -> {
                 trustAsks = trustAsks.filter { it.deviceId != e.request.deviceId } + e.request
                 // Someone is holding the other device and waiting: this comes first.
-                sheet = Sheet.TrustAsk(e.request.deviceId, e.request.check)
+                sheet = Sheet.TrustAsk(e.request.deviceId, e.request.check, e.request.replaces)
                 sound(NhakoSound.Incoming)
             }
             is EngineEvent.TrustWaiting -> (sheet as? Sheet.TrustWait)?.let { if (it.deviceId == e.deviceId) sheet = it.copy(check = e.check) }
             is EngineEvent.TrustEnded -> trustEnded(e.deviceId, e.outcome)
             is EngineEvent.LinkShareChanged -> onLinkShare(e.share)
-            is EngineEvent.Update -> update = e.update
+            is EngineEvent.Update -> {
+                update = e.update
+                if (e.update == null) updateState = UpdateState.Idle
+            }
+            is EngineEvent.UpdateProgress -> updateState = UpdateState.Downloading(e.doneBytes, e.totalBytes)
+            is EngineEvent.UpdateReady -> updateState = UpdateState.Ready(e.path)
+            is EngineEvent.UpdateFailed -> updateState = UpdateState.Failed(e.reason)
             is EngineEvent.SnapshotEvent -> applySnapshot(e.snapshot)
         }
         afterEvent(e)
@@ -582,6 +641,31 @@ class AppState(val engine: Engine, val prefs: Prefs, private val scope: Coroutin
         update?.let { openLink(it.url) }
     }
 
+    /** Downloads and verifies the update in-app when available, else opens the release page. */
+    fun startUpdate() {
+        val u = update ?: return
+        if (u.assetUrl == null) {
+            openUpdate()
+            return
+        }
+        updateState = UpdateState.Downloading(0L, u.assetSize ?: 0L)
+        scope.launch {
+            try {
+                engine.downloadUpdate()
+            } catch (e: Exception) {
+                updateState = UpdateState.Failed(e.message ?: t("update.failed"))
+            }
+        }
+    }
+
+    /** Launches the Android PackageInstaller prompt for the verified APK. */
+    fun installUpdate() {
+        val ready = updateState as? UpdateState.Ready ?: return
+        platform.installUpdate(ready.path).onFailure { e ->
+            toast(e.message ?: t("update.failed"), ToastTone.Danger)
+        }
+    }
+
     // ---------- Trust from Nearby ----------
 
     /** Asks a nearby device to trust this one, and to be trusted back; the sheet waits for it. */
@@ -602,10 +686,10 @@ class AppState(val engine: Engine, val prefs: Prefs, private val scope: Coroutin
         if ((sheet as? Sheet.TrustWait)?.deviceId == deviceId) sheet = null
     }
 
-    fun answerTrust(deviceId: String, yes: Boolean) {
+    fun answerTrust(deviceId: String, yes: Boolean, replace: Boolean = false) {
         trustAsks = trustAsks.filter { it.deviceId != deviceId }
         if ((sheet as? Sheet.TrustAsk)?.deviceId == deviceId) sheet = null
-        engine.answerTrust(deviceId, yes)
+        engine.answerTrust(deviceId, yes, replace)
         // A yes opens the paired sheet when both have saved each other.
     }
 
@@ -700,6 +784,55 @@ class AppState(val engine: Engine, val prefs: Prefs, private val scope: Coroutin
             }
         }
     }
+
+    /** Sends to several devices at once, side by side (Send to with more than one picked). The
+     *  transfers make one card on Home. One device not starting doesn't stop the others. */
+    fun sendToMany(deviceIds: List<String>) {
+        val ids = deviceIds.distinct().take(MAX_DEVICES)
+        if (ids.size == 1) return sendTo(ids[0])
+        if (ids.isEmpty() || !hasStaged) return
+        val files = staged.toList()
+        val text = stagedText
+        staged = emptyList()
+        stagedText = null
+        ids.forEach(::bump)
+        if (sheet == Sheet.Send) sheet = null
+        sound(NhakoSound.Send)
+        sending++
+        scope.launch {
+            try {
+                val sent = ids.map { id ->
+                    async {
+                        id to runCatching { if (text != null) engine.sendText(id, text) else engine.send(id, files) }
+                    }
+                }.awaitAll()
+                val ok = sent.mapNotNull { it.second.getOrNull() }
+                if (ok.size > 1) groups = groups + ("g${++groupSeq}" to ok)
+                for ((id, r) in sent) r.exceptionOrNull()?.let { toast("${deviceName(id)}: ${it.message ?: t("send.failed")}", ToastTone.Danger) }
+                // Nothing started anywhere: put the files back so nothing is lost.
+                if (ok.isEmpty() && !hasStaged) {
+                    if (text != null) stagedText = text else staged = files
+                }
+            } finally {
+                sending--
+            }
+        }
+    }
+
+    /** Sends to several devices: transfer ids by group, for Home's one card per group. */
+    var groups by mutableStateOf(mapOf<String, List<String>>())
+        private set
+    private var groupSeq = 0
+
+    /** Cancels every part of a group that's still going. */
+    fun cancelGroup(groupId: String) {
+        for (id in groups[groupId].orEmpty()) {
+            val x = transfers.find { it.id == id } ?: continue
+            if (x.status in MOVING || x.status == TransferStatus.Paused) engine.cancel(id)
+        }
+    }
+
+    fun dismissGroup(groupId: String) = groups[groupId].orEmpty().forEach(::dismissTransfer)
 
     // ---------- Receiving ----------
 

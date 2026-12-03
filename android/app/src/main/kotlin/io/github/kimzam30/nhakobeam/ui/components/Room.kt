@@ -148,15 +148,26 @@ private class RoomPixels(val k: Float, val ox: Float, val oy: Float) {
     fun y(w: Float) = oy + w * k
 }
 
-/** Pictures load off the main thread, so the first frame of Home never waits for them. */
+private val roomBitmapCache = java.util.concurrent.ConcurrentHashMap<String, ImageBitmap>()
+
+/** Pictures load off the main thread and stay cached so returning to Home never flashes black. */
 @Composable
 private fun roomImage(name: String?): ImageBitmap? {
     val context = LocalContext.current
-    val image by produceState<ImageBitmap?>(null, name) {
-        value = null
-        if (name != null) value = withContext(Dispatchers.IO) {
+    val cached = if (name != null) roomBitmapCache[name] else null
+    val image by produceState(cached, name) {
+        if (name == null) {
+            value = null
+            return@produceState
+        }
+        roomBitmapCache[name]?.let {
+            value = it
+            return@produceState
+        }
+        value = withContext(Dispatchers.IO) {
             runCatching { context.assets.open("$name.webp").use { BitmapFactory.decodeStream(it) }?.asImageBitmap() }
                 .onFailure { Log.w("nhako", "The room picture $name couldn't load: ${it.message}") }.getOrNull()
+                ?.also { roomBitmapCache[name] = it }
         }
     }
     return image
@@ -188,8 +199,11 @@ fun RoomStage(app: AppState, layout: RoomLayout, data: RoomData, onPick: (String
     var clock by remember { mutableFloatStateOf(0f) }
     // Sleeping in a quiet room is slow: fewer frames while nothing moves, for the battery.
     val busy = moving != null
-    LaunchedEffect(reduced, busy) {
-        if (reduced) return@LaunchedEffect
+    // After a quiet while (AppState.still) or when a sheet/request covers the room, hold still.
+    val still = Nhako.still
+    val covered = app.sheet != null || app.requests.isNotEmpty()
+    LaunchedEffect(reduced, busy, still, covered) {
+        if (reduced || still || covered) return@LaunchedEffect
         while (true) {
             androidx.compose.animation.core.withInfiniteAnimationFrameMillis { ms -> clock = ms / 1000f }
             delay(if (busy) 32L else 66L)
@@ -230,7 +244,8 @@ fun RoomStage(app: AppState, layout: RoomLayout, data: RoomData, onPick: (String
             Art(parts[1], f, p, layer = body)
             Art(parts[2], f, p) {
                 transformOrigin = TransformOrigin((745f - p.x) / p.w, (561f - p.y) / p.h)
-                translationY = (-5f * breathNow() - 26f * awake) * f.k
+                // 4 above the shoulders and hood at most, as desktop: more showed the boy's neck far too long.
+                translationY = (-5f * breathNow() - 14f * awake) * f.k
                 rotationZ = -3f * awake
             }
             Art(parts[3], f, p, layer = body)
@@ -277,6 +292,8 @@ private fun RoomRain(data: RoomData, f: RoomPixels, clock: () -> Float, reduced:
 @Composable
 private fun RoomMotion(data: RoomData, f: RoomPixels, clock: () -> Float, awake: () -> Float, lit: () -> Float, target: RoomSpot?, reduced: Boolean) {
     val dust = remember { val q = java.util.Random(77); List(26) { floatArrayOf(q.nextFloat(), q.nextFloat(), 7f + q.nextFloat() * 8f, q.nextFloat() * 12f) } }
+    val path = remember { Path() }
+    val dash = remember { FloatArray(2) }
     Canvas(Modifier.fillMaxSize()) {
         val t = clock()
         val k = f.k
@@ -291,27 +308,32 @@ private fun RoomMotion(data: RoomData, f: RoomPixels, clock: () -> Float, awake:
                 val fade = if (a < 0.25f) a / 0.25f else if (a > 0.75f) (1f - a) / 0.25f else 1f
                 drawCircle(Color(0xFFFFE9AD).copy(alpha = 0.8f * fade), 1.1f * k, Offset(f.x(lx + (rx - lx) * d[0] + a * 14f), f.y(y)))
             }
+            val steamStroke = Stroke(1.8f * k, cap = StrokeCap.Round)
             for (i in 0 until 3) {
                 val a = ((t / 3.6f) + i / 3f) % 1f
-                val path = Path().apply {
-                    val x = f.x(data.steam.x + i * 6f)
-                    val y = f.y(data.steam.y - a * 30f)
-                    moveTo(x, y)
-                    quadraticBezierTo(x - 6f * k, y - 10f * k, x, y - 20f * k)
-                    quadraticBezierTo(x + 6f * k, y - 30f * k, x, y - 40f * k)
-                }
-                drawPath(path, Color(0xFFFFF3D2).copy(alpha = 0.5f * sin(a * PI.toFloat())), style = Stroke(1.8f * k, cap = StrokeCap.Round))
+                path.reset()
+                val x = f.x(data.steam.x + i * 6f)
+                val y = f.y(data.steam.y - a * 30f)
+                path.moveTo(x, y)
+                path.quadraticTo(x - 6f * k, y - 10f * k, x, y - 20f * k)
+                path.quadraticTo(x + 6f * k, y - 30f * k, x, y - 40f * k)
+                drawPath(path, Color(0xFFFFF3D2).copy(alpha = 0.5f * sin(a * PI.toFloat())), style = steamStroke)
             }
             val sleepy = 1f - awake()
-            if (sleepy > 0.02f) for (i in 0 until 3) {
-                val a = (t / 4f + i / 3f) % 1f
-                val s = (6f + 7f * a) * k
-                val x = f.x(data.z.x + a * 22f)
-                val y = f.y(data.z.y - a * 42f)
-                drawPath(
-                    Path().apply { moveTo(x, y); lineTo(x + s, y); lineTo(x, y + s); lineTo(x + s, y + s) },
-                    Color(0xFFDBE7FF).copy(alpha = sleepy * 0.9f * sin(a * PI.toFloat())), style = Stroke(1.6f * k, cap = StrokeCap.Round),
-                )
+            if (sleepy > 0.02f) {
+                val zStroke = Stroke(1.6f * k, cap = StrokeCap.Round)
+                for (i in 0 until 3) {
+                    val a = (t / 4f + i / 3f) % 1f
+                    val s = (6f + 7f * a) * k
+                    val x = f.x(data.z.x + a * 22f)
+                    val y = f.y(data.z.y - a * 42f)
+                    path.reset()
+                    path.moveTo(x, y)
+                    path.lineTo(x + s, y)
+                    path.lineTo(x, y + s)
+                    path.lineTo(x + s, y + s)
+                    drawPath(path, Color(0xFFDBE7FF).copy(alpha = sleepy * 0.9f * sin(a * PI.toFloat())), style = zStroke)
+                }
             }
         }
         // While files move, a thread of light from the trophy to the device.
@@ -319,8 +341,12 @@ private fun RoomMotion(data: RoomData, f: RoomPixels, clock: () -> Float, awake:
         if (target != null && l > 0.01f) {
             val a = Offset(f.x(data.bolt.threadX), f.y(data.bolt.threadY))
             val e = Offset(f.x((target.at.box.x0 + target.at.box.x1) / 2), f.y((target.at.box.y0 + target.at.box.y1) / 2))
-            val path = Path().apply { moveTo(a.x, a.y); quadraticBezierTo((a.x + e.x) / 2, min(a.y, e.y) - 90f * k, e.x, e.y) }
-            val effect = PathEffect.dashPathEffect(floatArrayOf(3f * k, 15f * k), if (reduced) 0f else -t * 26f * k)
+            path.reset()
+            path.moveTo(a.x, a.y)
+            path.quadraticTo((a.x + e.x) / 2, min(a.y, e.y) - 90f * k, e.x, e.y)
+            dash[0] = 3f * k
+            dash[1] = 15f * k
+            val effect = PathEffect.dashPathEffect(dash, if (reduced) 0f else -t * 26f * k)
             drawPath(path, Color(0xFFFFD23F).copy(alpha = 0.3f * l), style = Stroke(8f * k, cap = StrokeCap.Round, pathEffect = effect))
             drawPath(path, Color(0xFFFFF1A8).copy(alpha = l), style = Stroke(3f * k, cap = StrokeCap.Round, pathEffect = effect))
         }
@@ -365,10 +391,10 @@ private fun RoomDevice(app: AppState, spot: RoomSpot, f: RoomPixels, data: RoomD
             .size(w, h)
             .testTag("orb-${d.id}")
             .semantics { contentDescription = "${d.name}, $status" }
-            .combinedClickable(interaction, null, enabled = usable, role = Role.Button, onLongClick = {
+            .combinedClickable(interaction, null, role = Role.Button, onLongClick = {
                 NhakoHaptic.DragStart.perform(view)
                 app.sheet = Sheet.DeviceSheet(d.id)
-            }, onClick = { onPick(d.id) }),
+            }, onClick = { if (usable) onPick(d.id) }),
     )
 }
 
@@ -479,7 +505,7 @@ fun HomePanel(app: AppState, others: List<Device>, open: Boolean, setOpen: (Bool
         // The handle. Tap it too, or use a screen reader's action.
         Box(
             Modifier.fillMaxWidth().height(28.dp).testTag("panel-handle").clickable(role = Role.Button, onClickLabel = t("home.panel"), interactionSource = remember { MutableInteractionSource() }, indication = null) { settle(!open, 0f) }
-                .semantics { stateDescription = if (open) "open" else "closed" },
+                .semantics { contentDescription = t("home.panel"); stateDescription = if (open) "open" else "closed" },
             contentAlignment = Alignment.Center,
         ) { Box(Modifier.size(44.dp, 5.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.66f))) }
         Box {
