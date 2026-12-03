@@ -122,6 +122,7 @@ pub fn show_window<R: Runtime>(app: &AppHandle<R>) {
         let _ = w.show();
         keep_on_screen(&w);
         let _ = w.set_focus();
+        app.state::<Host>().sync_foreground(app);
     }
 }
 
@@ -203,8 +204,14 @@ pub fn on_window_event<R: Runtime>(window: &Window<R>, event: &WindowEvent) {
         // Like any tray popover: it goes away when you click elsewhere.
         if matches!(event, WindowEvent::Focused(false)) {
             let _ = window.hide();
+            window.state::<Host>().sync_foreground(window.app_handle());
+        } else if matches!(event, WindowEvent::Focused(true)) {
+            window.state::<Host>().sync_foreground(window.app_handle());
         }
         return;
+    }
+    if matches!(event, WindowEvent::Focused(_) | WindowEvent::Resized(_) | WindowEvent::Destroyed) {
+        window.state::<Host>().sync_foreground(window.app_handle());
     }
     let WindowEvent::CloseRequested { api, .. } = event else { return };
     if window.label() != "main" {
@@ -218,6 +225,7 @@ pub fn on_window_event<R: Runtime>(window: &Window<R>, event: &WindowEvent) {
         return;
     }
     let _ = window.hide();
+    window.state::<Host>().sync_foreground(app);
     if !shell.told_about_tray.swap(true, Ordering::Relaxed) {
         shell.save();
         notify(

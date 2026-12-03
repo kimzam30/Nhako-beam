@@ -49,4 +49,9 @@ class TransferService : Service() {
         (application as NhakoApplication).background.serviceStopped()
         stopSelf()
     }
+
+    override fun onDestroy() {
+        (application as? NhakoApplication)?.background?.serviceStopped()
+        super.onDestroy()
+    }
 }

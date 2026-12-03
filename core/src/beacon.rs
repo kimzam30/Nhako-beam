@@ -104,7 +104,7 @@ impl Adapter {
         if self.prefix >= 31 {
             return None;
         }
-        let mask = u32::MAX << (32 - u32::from(self.prefix));
+        let mask = u32::MAX.checked_shl(32 - u32::from(self.prefix)).unwrap_or(0);
         Some(Ipv4Addr::from(u32::from(self.addr) | !mask))
     }
 }

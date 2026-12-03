@@ -99,7 +99,9 @@ class RealEngine(private val context: Context, private val scope: CoroutineScope
     }
 
     private fun onEngineEvent(json: String) {
-        val event = runCatching { ContractJson.decodeFromString<EngineEvent>(json) }.getOrNull() ?: return
+        val event = runCatching { ContractJson.decodeFromString<EngineEvent>(json) }
+            .onFailure { android.util.Log.w("nhako", "Dropped malformed engine event: ${it.message}") }
+            .getOrNull() ?: return
         if (event is EngineEvent.TransferChanged) {
             if (event.transfer.doneWithFiles()) release(event.transfer.id)
         }
@@ -247,8 +249,8 @@ class RealEngine(private val context: Context, private val scope: CoroutineScope
     }
 
     /** The engine's view of [files], opening each one (into [handles]) or copying it (into [copyDir]). */
-    private fun toSend(files: List<FileItem>, handles: MutableList<ParcelFileDescriptor>, copyDir: File): List<SendFile> = files.map { item ->
-        folderSources[item.id]?.let { (uri, folder) -> return@map SendFile(path = uri.toString(), name = item.name, folder = folder, thumb = null) }
+    private fun toSend(files: List<FileItem>, handles: MutableList<ParcelFileDescriptor>, copyDir: File): List<SendFile> = files.mapIndexed { idx, item ->
+        folderSources[item.id]?.let { (uri, folder) -> return@mapIndexed SendFile(path = uri.toString(), name = item.name, folder = folder, thumb = null) }
         val uri = sources[item.id] ?: throw EngineException("${item.name} can't be found any more. Add it again.")
         val pfd = context.contentResolver.openFileDescriptor(uri, "r")
             ?: throw EngineException("Couldn't open ${item.name}.")
@@ -257,7 +259,7 @@ class RealEngine(private val context: Context, private val scope: CoroutineScope
             SendFile(path = "/proc/self/fd/${pfd.fd}", name = item.name, folder = null, thumb = thumbs[item.id])
         } else {
             pfd.close()
-            val copy = File(copyDir, "${handles.size}-${item.name.replace('/', '_')}").also { it.parentFile?.mkdirs() }
+            val copy = File(copyDir, "${idx}-${item.name.replace('/', '_')}").also { it.parentFile?.mkdirs() }
             context.contentResolver.openInputStream(uri)?.use { input -> copy.outputStream().use { input.copyTo(it) } }
                 ?: throw EngineException("Couldn't open ${item.name}.")
             SendFile(path = copy.path, name = item.name, folder = null, thumb = thumbs[item.id])
@@ -294,6 +296,10 @@ class RealEngine(private val context: Context, private val scope: CoroutineScope
 
     override suspend fun getUpdateCheck(): Boolean? = call { getUpdateCheck() }
     override suspend fun setUpdateCheck(on: Boolean) = call { setUpdateCheck(on) }
+    override suspend fun downloadUpdate() {
+        val abi = android.os.Build.SUPPORTED_ABIS.firstOrNull()?.let { "android-$it" }
+        call { downloadUpdate(abi) }
+    }
 
     override suspend fun sendText(deviceId: String, text: String): String = call { sendText(deviceId, text) }
 

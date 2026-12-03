@@ -487,6 +487,11 @@ impl NhakoEngine {
         Ok(())
     }
 
+    /// Starts downloading and verifying the pending update for `target` (e.g. `android-arm64-v8a`).
+    pub fn download_update(&self, target: Option<String>) -> Result<(), NhakoError> {
+        self.engine()?.download_update(target).map_err(failed)
+    }
+
     /// Settings > About > Copy diagnostics. `app` is the app's own line, for example
     /// "android 0.1.0 (Android 15)". Works while the engine is stopped too.
     pub fn diagnostics(&self, app: String) -> String {
@@ -538,19 +543,22 @@ impl NhakoEngine {
     /// Saves a setting that only takes effect when the engine starts, then restarts it (refused
     /// while transfers are running). Without a running engine, it's written to disk for next time.
     fn save_and_restart(&self, running: impl FnOnce(&Engine) -> Result<(), NhakoError>, stored: impl FnOnce(&mut store::Store)) -> Result<(), NhakoError> {
-        let _g = self.lifecycle.locked();
-        let Some(engine) = self.running() else {
-            let mut s = self.store()?;
-            stored(&mut s);
-            return s.save().map_err(|e| failed(e.to_string()));
+        let snapshot = {
+            let _g = self.lifecycle.locked();
+            let Some(engine) = self.running() else {
+                let mut s = self.store()?;
+                stored(&mut s);
+                return s.save().map_err(|e| failed(e.to_string()));
+            };
+            if engine.transfers().iter().any(|t| !t.status.is_final()) {
+                return Err(failed("Wait for the transfers in progress to finish (or cancel them), then save again."));
+            }
+            running(&engine)?;
+            self.stop_locked();
+            let engine = self.start_locked()?;
+            serde_json::json!({ "type": "snapshot", "snapshot": engine.snapshot() })
         };
-        if engine.transfers().iter().any(|t| !t.status.is_final()) {
-            return Err(failed("Wait for the transfers in progress to finish (or cancel them), then save again."));
-        }
-        running(&engine)?;
-        self.stop_locked();
-        let engine = self.start_locked()?;
-        let snapshot = serde_json::json!({ "type": "snapshot", "snapshot": engine.snapshot() });
+        // Lifecycle lock is released before notifying Kotlin so callbacks can safely re-enter.
         self.listener.on_event(snapshot.to_string());
         Ok(())
     }

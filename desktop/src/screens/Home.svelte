@@ -213,12 +213,31 @@
         </Banner>
       {/if}
       {#if app.update && app.updateSeen !== app.update.version}
-        <Banner tone="info" icon="sparkle" text={t('update.available', { version: app.update.version })} testid="banner-update">
-          {#snippet action()}
-            <button onclick={() => app.hideUpdate()} data-testid="update-later">{t('update.later')}</button>
-            <button onclick={() => app.openUpdate()} data-testid="update-download">{t('update.download')}</button>
-          {/snippet}
-        </Banner>
+        {#if app.updateState.kind === 'idle'}
+          <Banner tone="info" icon="sparkle" text={t('update.available', { version: app.update.version })} testid="banner-update">
+            {#snippet action()}
+              <button onclick={() => app.hideUpdate()} data-testid="update-later">{t('update.later')}</button>
+              <button onclick={() => app.startUpdate()} data-testid="update-download">{t('update.download')}</button>
+            {/snippet}
+          </Banner>
+        {:else if app.updateState.kind === 'downloading'}
+          {@const pct = app.updateState.totalBytes > 0 ? Math.min(100, Math.round((app.updateState.doneBytes * 100) / app.updateState.totalBytes)) : 0}
+          <Banner tone="info" icon="sparkle" text={t('update.downloading', { version: app.update.version, pct })} testid="banner-update" />
+        {:else if app.updateState.kind === 'ready'}
+          <Banner tone="info" icon="sparkle" text={t('update.ready', { version: app.update.version })} testid="banner-update">
+            {#snippet action()}
+              <button onclick={() => app.hideUpdate()} data-testid="update-later">{t('update.later')}</button>
+              <button onclick={() => app.installUpdate()} data-testid="update-install">{t('update.install')}</button>
+            {/snippet}
+          </Banner>
+        {:else if app.updateState.kind === 'failed'}
+          <Banner tone="warning" icon="warning-circle" text={t('update.failed')} testid="banner-update">
+            {#snippet action()}
+              <button onclick={() => app.openUpdate()} data-testid="update-open">{t('update.openPage')}</button>
+              <button onclick={() => app.startUpdate()} data-testid="update-retry">{t('update.retry')}</button>
+            {/snippet}
+          </Banner>
+        {/if}
       {/if}
       {#if app.serverProblem && app.connection.mode === 'own'}
         <Banner
@@ -246,6 +265,12 @@
           onpointermove={stackMove}
           onpointerup={stackUp}
           onpointercancel={stackUp}
+          onkeydown={(e) => {
+            if (e.key === 'Enter' || e.key === ' ') {
+              e.preventDefault();
+              app.sheet = { kind: 'send' };
+            }
+          }}
           data-testid="staged-stack"
         >
           <FileStack files={app.staged} text={app.stagedText} size={44} />

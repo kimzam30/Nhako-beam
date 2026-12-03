@@ -119,6 +119,7 @@ fun HistoryScreen(app: AppState, now: Long = System.currentTimeMillis()) {
         }
         LazyColumn(
             Modifier.fillMaxSize(),
+            horizontalAlignment = Alignment.CenterHorizontally,
             contentPadding = PaddingValues(
                 start = NhakoSpace.s5, end = NhakoSpace.s5, top = NhakoSpace.s5,
                 bottom = NhakoSpace.s9 + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding(),
@@ -126,7 +127,7 @@ fun HistoryScreen(app: AppState, now: Long = System.currentTimeMillis()) {
         ) {
             groups.forEachIndexed { g, (day, entries) ->
                 item(key = "day-$day") {
-                    Rise(order[entries.first().id] ?: 0, Modifier.animateItem().padding(top = if (g > 0) NhakoSpace.s6 else 0.dp)) {
+                    Rise(order[entries.first().id] ?: 0, Modifier.animateItem().widthIn(max = 640.dp).fillMaxWidth().padding(top = if (g > 0) NhakoSpace.s6 else 0.dp)) {
                         BasicText(
                             dayLabel(day, now, t("history.today"), t("history.yesterday")),
                             Modifier.padding(start = NhakoSpace.s2, bottom = NhakoSpace.s3),

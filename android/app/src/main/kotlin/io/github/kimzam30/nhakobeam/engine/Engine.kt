@@ -94,6 +94,8 @@ interface Engine {
     /** Settings > About > Check for new versions. Null in builds that get updates from a store. */
     suspend fun getUpdateCheck(): Boolean?
     suspend fun setUpdateCheck(on: Boolean)
+    /** Downloads and verifies the pending APK update (SHA-256 + minisign). */
+    suspend fun downloadUpdate() {}
 
     /** Forgets every History entry. Received files stay where they are. */
     fun clearHistory()

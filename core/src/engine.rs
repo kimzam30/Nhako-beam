@@ -405,8 +405,9 @@ pub fn parse_device_id(s: &str) -> Option<EndpointId> {
     EndpointId::from_str(s.trim()).ok()
 }
 
-/// How often the beacon says "I'm here" once settled.
+/// How often the beacon says "I'm here" once settled (on screen, and in the background).
 const ANNOUNCE_EVERY: Duration = Duration::from_secs(30);
+const ANNOUNCE_IN_BACKGROUND: Duration = Duration::from_secs(120);
 /// The gap between the asks in a burst.
 const ASK_AGAIN: Duration = Duration::from_secs(2);
 /// How often the beacon looks for new network adapters (Wi-Fi joined, cable plugged in).
@@ -1203,6 +1204,54 @@ impl Engine {
         });
     }
 
+    /// Downloads and verifies the pending update (SHA-256 + minisign), emitting `UpdateProgress`,
+    /// then `UpdateReady { version, path }` or `UpdateFailed { version, reason }`.
+    pub fn download_update(&self, target: Option<String>) -> Result<(), String> {
+        let url = self.inner.cfg.update_url.clone().ok_or("updates are managed by your store")?;
+        let found = self.update_found().ok_or("no update available")?;
+        let dest_dir = self.inner.cfg.config_dir.join("updates");
+        let e = self.clone();
+        tokio::spawn(async move {
+            let version = found.version.clone();
+            let info = if found.asset_url.is_some() && target.is_none() {
+                found
+            } else {
+                match crate::update::check_for(&url, env!("CARGO_PKG_VERSION"), target.as_deref()).await {
+                    Ok(Some(u)) => u,
+                    Ok(None) => {
+                        e.emit(EngineEvent::UpdateFailed {
+                            version,
+                            reason: "no installer found for this device".into(),
+                        });
+                        return;
+                    }
+                    Err(reason) => {
+                        e.emit(EngineEvent::UpdateFailed { version, reason });
+                        return;
+                    }
+                }
+            };
+            let v_prog = version.clone();
+            let e_prog = e.clone();
+            match crate::update::download_and_verify(&info, &dest_dir, crate::update::public_key(), move |done, total| {
+                e_prog.emit(EngineEvent::UpdateProgress {
+                    version: v_prog.clone(),
+                    done_bytes: done,
+                    total_bytes: total,
+                });
+            })
+            .await
+            {
+                Ok(path) => e.emit(EngineEvent::UpdateReady {
+                    version,
+                    path: path.to_string_lossy().into_owned(),
+                }),
+                Err(reason) => e.emit(EngineEvent::UpdateFailed { version, reason }),
+            }
+        });
+        Ok(())
+    }
+
     /// This device's wake token (Android, from Firebase), or `None` when push isn't available.
     /// Trusted devices get it in the next hello.
     pub fn set_wake_token(&self, token: Option<String>) {
@@ -1644,12 +1693,17 @@ impl Engine {
         let mut heard: HashMap<EndpointId, Instant> = HashMap::new();
         let mut replied: HashMap<std::net::IpAddr, Instant> = HashMap::new();
         let mut asks_left = 3u8;
+        let announce_every = |e: &Self| if e.is_foreground() { ANNOUNCE_EVERY } else { ANNOUNCE_IN_BACKGROUND };
         let mut announce_at = tokio::time::Instant::now();
         let adapters_every = |e: &Self| if e.is_foreground() { ADAPTERS_EVERY } else { ADAPTERS_IN_BACKGROUND };
         let mut adapters_at = tokio::time::Instant::now() + adapters_every(&self);
         let mut rejoin_at = tokio::time::Instant::now() + REJOIN_EVERY;
         loop {
             tokio::select! {
+                _ = self.inner.woke.notified() => {
+                    adapters_at = tokio::time::Instant::now();
+                    announce_at = tokio::time::Instant::now();
+                }
                 got = b.recv() => {
                     let (p, from) = match got {
                         Ok(r) => r,
@@ -1684,7 +1738,11 @@ impl Engine {
                 }
                 _ = tokio::time::sleep_until(adapters_at) => {
                     adapters_at = tokio::time::Instant::now() + adapters_every(&self);
-                    if b.refresh_adapters() {
+                    let b_clone = b.clone();
+                    let changed = tokio::task::spawn_blocking(move || b_clone.refresh_adapters())
+                        .await
+                        .unwrap_or(false);
+                    if changed {
                         asks_left = 3;
                         announce_at = tokio::time::Instant::now();
                         rejoin_at = tokio::time::Instant::now() + REJOIN_EVERY;
@@ -1697,7 +1755,7 @@ impl Engine {
                 _ = tokio::time::sleep_until(announce_at) => {
                     b.announce(asks_left > 0).await;
                     asks_left = asks_left.saturating_sub(1);
-                    announce_at = tokio::time::Instant::now() + if asks_left > 0 { ASK_AGAIN } else { ANNOUNCE_EVERY };
+                    announce_at = tokio::time::Instant::now() + if asks_left > 0 { ASK_AGAIN } else { announce_every(&self) };
                     let now = Instant::now();
                     let quiet: Vec<EndpointId> = heard.iter().filter(|(_, t)| now - **t > QUIET_AFTER).map(|(id, _)| *id).collect();
                     for id in quiet {

@@ -28,6 +28,7 @@ import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
@@ -373,12 +374,12 @@ fun NSheet(
     if (!visible && offset.value >= 1f) return
     Box(Modifier.fillMaxSize()) {
         Box(
-            Modifier.fillMaxSize().alpha((1 - offset.value).coerceIn(0f, 1f)).background(c.scrim)
+            Modifier.fillMaxSize().graphicsLayer { alpha = (1f - offset.value).coerceIn(0f, 1f) }.background(c.scrim)
                 // Tapping outside closes it. Not a button: a screen reader has Close and Back instead.
                 .pointerInput(onClose) { detectTapGestures { onClose() } },
         )
         Column(
-            Modifier.align(Alignment.BottomCenter).widthIn(max = 640.dp).fillMaxWidth()
+            Modifier.align(Alignment.BottomCenter).windowInsetsPadding(WindowInsets.statusBars).widthIn(max = 640.dp).fillMaxWidth()
                 .graphicsLayer {
                     heightPx = size.height
                     translationY = offset.value * size.height
@@ -528,8 +529,9 @@ private fun NotYoursBadge(key: String) {
             .padding(start = NhakoSpace.s2, end = NhakoSpace.s3, top = 2.dp, bottom = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        PhIcon("warning-circle", size = 14.dp, tint = c.warning, weight = IconWeight.Fill)
+        val ink = if (Nhako.dark) c.warning else Color(0xFF8A5300)
+        PhIcon("warning-circle", size = 14.dp, tint = ink, weight = IconWeight.Fill)
         Spacer(Modifier.width(NhakoSpace.s1))
-        BasicText(t("incoming.notYours"), style = NhakoType.caption.style(c.warning).copy(fontWeight = FontWeight(600)))
+        BasicText(t("incoming.notYours"), style = NhakoType.caption.style(ink).copy(fontWeight = FontWeight(600)))
     }
 }

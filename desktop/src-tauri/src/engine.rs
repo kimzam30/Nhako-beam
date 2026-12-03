@@ -56,6 +56,10 @@ pub struct Host {
     offered: Mutex<HashSet<PathBuf>>,
     /// Set by the real-app test (`NHAKO_TEST_ANY_PATH=1`), which can't drag real files in.
     any_path: bool,
+    /// Last visibility state reported to the engine (updated on window events, no polling).
+    on_screen: Mutex<Option<bool>>,
+    /// Path of the most recent SHA-256 + minisign verified update installer.
+    verified_update: Mutex<Option<PathBuf>>,
 }
 
 impl Host {
@@ -70,6 +74,25 @@ impl Host {
             file_seq: AtomicU64::new(0),
             offered: Mutex::new(HashSet::new()),
             any_path: std::env::var_os("NHAKO_TEST_ANY_PATH").is_some_and(|v| v == "1"),
+            on_screen: Mutex::new(None),
+            verified_update: Mutex::new(None),
+        }
+    }
+
+    /// Tells the engine whether any app window is visible on screen, driven by window events.
+    pub fn sync_foreground<R: tauri::Runtime>(&self, app: &AppHandle<R>) {
+        let now = shell::on_screen(app);
+        let changed = {
+            let mut slot = self.on_screen.locked();
+            if *slot == Some(now) {
+                false
+            } else {
+                *slot = Some(now);
+                true
+            }
+        };
+        if changed && let Some(engine) = self.engine.locked().clone() {
+            engine.set_foreground(now);
         }
     }
 
@@ -85,7 +108,7 @@ impl Host {
 
     /// Takes `path` out of the offered set. A drop reaches the window through an event, so its
     /// paths may still be on their way here: wait a moment for them.
-    async fn take_offered(&self, path: &Path) -> bool {
+    pub(crate) async fn take_offered(&self, path: &Path) -> bool {
         if self.any_path {
             return true;
         }
@@ -173,32 +196,26 @@ impl Host {
 }
 
 /// Passes engine events to the window, and raises a notification when the window isn't looked at.
-/// Also tells the engine whether a window is on screen, so it checks on devices less often while
-/// the app sits in the tray.
 async fn forward(app: AppHandle, engine: Engine) {
     let mut events = engine.subscribe();
     let mut notified = HashSet::new();
-    let mut look = tokio::time::interval(Duration::from_secs(5));
-    let mut on_screen = None;
+    app.state::<Host>().sync_foreground(&app);
     loop {
-        tokio::select! {
-            event = events.recv() => match event {
-                Ok(event) => {
-                    notify(&app, &engine, &event, &mut notified);
-                    let _ = app.emit(EVENT, &event);
+        match events.recv().await {
+            Ok(event) => {
+                if let EngineEvent::UpdateReady { path, .. } = &event {
+                    *app.state::<Host>().verified_update.locked() = Some(PathBuf::from(path));
                 }
-                Err(RecvError::Lagged(_)) => {
-                    let _ = app.emit(RESYNC, engine.snapshot());
+                if notified.len() > 500 {
+                    notified.clear();
                 }
-                Err(RecvError::Closed) => break,
-            },
-            _ = look.tick() => {
-                let now = shell::on_screen(&app);
-                if on_screen != Some(now) {
-                    on_screen = Some(now);
-                    engine.set_foreground(now);
-                }
+                notify(&app, &engine, &event, &mut notified);
+                let _ = app.emit(EVENT, &event);
             }
+            Err(RecvError::Lagged(_)) => {
+                let _ = app.emit(RESYNC, engine.snapshot());
+            }
+            Err(RecvError::Closed) => break,
         }
     }
 }
@@ -698,7 +715,7 @@ pub struct SentTo {
 pub async fn send_many(host: State<'_, Host>, device_ids: Vec<String>, file_ids: Vec<String>) -> Result<Vec<SentTo>, String> {
     let out = outgoing(&host, &file_ids).ok_or("Some of those files can't be found any more. Add them again.")?;
     let engine = host.engine()?;
-    let sent = device_ids
+    let sent: Vec<SentTo> = device_ids
         .into_iter()
         .map(|device_id| match engine.send_files(&device_id, &out) {
             Ok(id) => SentTo {
@@ -717,7 +734,9 @@ pub async fn send_many(host: State<'_, Host>, device_ids: Vec<String>, file_ids:
             },
         })
         .collect();
-    forget(&host, &file_ids);
+    if sent.iter().any(|s| s.id.is_some()) {
+        forget(&host, &file_ids);
+    }
     Ok(sent)
 }
 
@@ -1030,6 +1049,55 @@ pub async fn set_who_can_send(host: State<'_, Host>, who: WhoCanSend) -> Result<
 pub async fn clear_history(host: State<'_, Host>) -> Result<(), String> {
     host.engine()?.clear_history();
     Ok(())
+}
+
+/// Starts downloading and verifying the pending update (SHA-256 + minisign).
+#[tauri::command]
+pub async fn download_update(host: State<'_, Host>) -> Result<(), String> {
+    host.engine()?.download_update(None)
+}
+
+/// Runs the verified platform installer (Windows NSIS or Linux pkexec apt-get) and restarts.
+#[tauri::command]
+pub async fn install_update(app: AppHandle, host: State<'_, Host>, path: String) -> Result<(), String> {
+    let wanted = PathBuf::from(&path);
+    let verified = host.verified_update.locked().clone();
+    if verified.as_ref() != Some(&wanted) {
+        return Err("Refused to run an unverified installer path.".into());
+    }
+    #[cfg(windows)]
+    {
+        std::process::Command::new(&wanted)
+            .args(["/P", "/R"])
+            .spawn()
+            .map_err(|e| format!("Couldn't start the installer: {e}"))?;
+        shell::quit_app(app);
+        Ok(())
+    }
+    #[cfg(target_os = "linux")]
+    {
+        if std::env::var_os("FLATPAK_ID").is_some() {
+            return Err("Flatpak updates are managed by Flathub.".into());
+        }
+        let deb = wanted.to_string_lossy().into_owned();
+        let status = tokio::task::spawn_blocking(move || std::process::Command::new("pkexec").args(["apt-get", "install", "-y", &deb]).status())
+            .await
+            .map_err(|e| e.to_string())?
+            .map_err(|e| format!("Couldn't start pkexec: {e}"))?;
+        if !status.success() {
+            return Err("The installer was cancelled or failed.".into());
+        }
+        if let Ok(exe) = std::env::current_exe() {
+            let _ = std::process::Command::new(exe).spawn();
+        }
+        shell::quit_app(app);
+        Ok(())
+    }
+    #[cfg(not(any(windows, target_os = "linux")))]
+    {
+        let _ = (app, wanted);
+        Err("One-click install is not supported on this platform.".into())
+    }
 }
 
 /// Settings > About > Copy diagnostics: the network and nearby discovery report, with recent logs.

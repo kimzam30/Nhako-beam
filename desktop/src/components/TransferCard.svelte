@@ -137,7 +137,7 @@
   </header>
 
   {#if !isText && tr.status !== 'waiting' && tr.status !== 'declined' && !(tr.status === 'failed' && tr.doneBytes === 0)}
-    <Beam progress={tr.doneBytes / tr.totalBytes} intensity={tr.speed / 92e6} {mode} collapsed={tr.status === 'done'} label={title} />
+    <Beam progress={tr.totalBytes > 0 ? tr.doneBytes / tr.totalBytes : 0} intensity={tr.speed / 92e6} {mode} collapsed={tr.status === 'done'} label={title} />
   {/if}
 
   <footer>
@@ -321,6 +321,9 @@
     border-radius: 50%;
     background: var(--color-accent);
     animation: breathe var(--duration-searching-pulse) var(--ease-standard) infinite;
+  }
+  :global([data-reduced='true']) .pulse-dot {
+    animation: none;
   }
   @keyframes breathe {
     0%,

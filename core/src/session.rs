@@ -13,9 +13,9 @@ use std::{
 
 use iroh::endpoint::{Connection, ConnectionError, ReadError, SendStream, WriteError};
 use tokio::{
-    io::{AsyncReadExt, AsyncSeekExt, AsyncWriteExt},
+    io::{AsyncReadExt, AsyncSeekExt, AsyncWriteExt, BufWriter},
     sync::{mpsc, watch},
-    task::JoinHandle,
+    task::{JoinHandle, JoinSet},
 };
 use tracing::debug;
 
@@ -27,6 +27,7 @@ use crate::{
 };
 
 const CHUNK: usize = 256 * 1024;
+const WRITE_BUF: usize = 1024 * 1024;
 /// Received files being written to disk for good (fsync) while the next ones arrive. That takes
 /// milliseconds per file, which made a folder of photos 3 to 4 times slower when done one by one.
 const FINISHING_AT_ONCE: usize = 8;
@@ -164,8 +165,7 @@ fn unchanged(f: &SrcFile) -> bool {
 /// at or before `len` (or the start) and reads only what comes after it.
 async fn hash_prefix(file: &mut tokio::fs::File, index: u32, len: u64, marks: &Marks, buf: &mut [u8]) -> std::io::Result<blake3::Hasher> {
     let (mut hasher, from) = marks
-        .lock()
-        .expect("marks lock")
+        .locked()
         .iter()
         .filter(|c| c.file == index && c.pos <= len)
         .max_by_key(|c| c.pos)
@@ -608,6 +608,18 @@ impl Drop for AbortOnDrop {
     }
 }
 
+async fn drain_capped(s: &mut iroh::endpoint::RecvStream, buf: &mut [u8], max_bytes: u64) {
+    let mut left = max_bytes;
+    while left > 0 {
+        let want = (buf.len() as u64).min(left) as usize;
+        match s.read(&mut buf[..want]).await {
+            Ok(Some(n)) => left = left.saturating_sub(n as u64),
+            _ => return,
+        }
+    }
+    let _ = s.stop(wire::RESET_PAUSED);
+}
+
 /// Takes data streams one at a time, writes them into part files and checks the hash.
 async fn accept_files(e: Engine, conn: Connection, id: TransferId, mut files: Vec<DstFile>, live: Arc<Live>, ev: mpsc::UnboundedSender<DataEv>) {
     let mut buf = vec![0u8; CHUNK];
@@ -615,10 +627,12 @@ async fn accept_files(e: Engine, conn: Connection, id: TransferId, mut files: Ve
     let marks = e.with_tx(&id, |tx| tx.marks.clone()).unwrap_or_default();
     // Files already checked, with where they ended up.
     let done: Vec<Option<std::path::PathBuf>> = files.iter().map(|f| f.verified.then(|| f.final_path.clone())).collect();
-    // Checked files still being written to disk; each confirms itself when it's done.
+    // Checked files still being written to disk, tracked so cancel aborts them cleanly.
     let finishing = Arc::new(tokio::sync::Semaphore::new(FINISHING_AT_ONCE));
+    let mut finish_tasks: JoinSet<()> = JoinSet::new();
     let mut handed_off = vec![false; files.len()];
     loop {
+        while finish_tasks.try_join_next().is_some() {}
         let Ok(mut s) = conn.accept_uni().await else {
             let _ = ev.send(DataEv::Conn);
             return;
@@ -637,14 +651,14 @@ async fn accept_files(e: Engine, conn: Connection, id: TransferId, mut files: Ve
             return;
         }
         if let Some(path) = done[i].clone() {
-            // A resend of a file we already checked (a resume raced with the check). Drain it and confirm again.
-            while let Ok(Some(_)) = s.read(&mut buf).await {}
+            // A resend of a file we already checked (a resume raced with the check). Drain bounded bytes and confirm again.
+            drain_capped(&mut s, &mut buf, header.len.saturating_add(32)).await;
             let _ = ev.send(DataEv::FileOk(header.file, path));
             continue;
         }
         if handed_off[i] {
             // Checked and being written to disk: it confirms itself when that's done.
-            while let Ok(Some(_)) = s.read(&mut buf).await {}
+            drain_capped(&mut s, &mut buf, header.len.saturating_add(32)).await;
             continue;
         }
         // Its first data: pick its name and make its part file.
@@ -705,6 +719,7 @@ async fn accept_files(e: Engine, conn: Connection, id: TransferId, mut files: Ve
             let _ = ev.send(DataEv::Io(TransferError::Permission));
             return;
         }
+        let mut writer = BufWriter::with_capacity(WRITE_BUF, out);
         live.file.store(header.file, Ordering::Relaxed);
         live.bytes.store(header.offset, Ordering::Relaxed);
 
@@ -713,8 +728,8 @@ async fn accept_files(e: Engine, conn: Connection, id: TransferId, mut files: Ve
         while pos < f.size {
             let want = (f.size - pos).min(CHUNK as u64) as usize;
             // Fill a whole chunk before writing it: the network hands over a few KB at a time, and
-            // one disk write per chunk instead of one per read saves a trip to the I/O threads for
-            // each. Nothing counts as received (hash, save point, progress) until it's on disk.
+            // batching through a 1 MiB BufWriter cuts disk syscalls further. Nothing counts as
+            // received (hash, save point, progress) until written.
             let mut fill = 0usize;
             let mut ended: Option<Result<(), ReadError>> = None;
             while fill < want {
@@ -731,9 +746,9 @@ async fn accept_files(e: Engine, conn: Connection, id: TransferId, mut files: Ve
                 }
             }
             if fill > 0 {
-                if let Err(err) = out.write_all(&buf[..fill]).await {
-                    let _ = out.flush().await;
-                    let _ = out.set_len(pos).await;
+                if let Err(err) = writer.write_all(&buf[..fill]).await {
+                    let _ = writer.flush().await;
+                    let _ = writer.get_ref().set_len(pos).await;
                     let _ = s.stop(wire::RESET_PAUSED);
                     if files::is_disk_full(&err) {
                         live.bytes.store(pos, Ordering::Relaxed);
@@ -752,13 +767,16 @@ async fn accept_files(e: Engine, conn: Connection, id: TransferId, mut files: Ve
             match ended {
                 None => {}
                 Some(Err(ReadError::Reset(_))) => {
-                    // The sender paused. Keep what we have and wait for the next stream.
-                    let _ = out.flush().await;
+                    // The sender paused. Flush buffered bytes and wait for the next stream.
+                    if let Err(err) = writer.flush().await {
+                        let _ = ev.send(DataEv::Io(io_kind(&err)));
+                        return;
+                    }
                     interrupted = true;
                     break;
                 }
                 Some(_) => {
-                    let _ = out.flush().await;
+                    let _ = writer.flush().await;
                     let _ = ev.send(DataEv::Conn);
                     return;
                 }
@@ -776,7 +794,7 @@ async fn accept_files(e: Engine, conn: Connection, id: TransferId, mut files: Ve
         match s.read_exact(&mut expected).await {
             Ok(()) => {}
             Err(iroh::endpoint::ReadExactError::ReadError(ReadError::Reset(_))) => {
-                let _ = out.flush().await;
+                let _ = writer.flush().await;
                 cache = Some(HashCache {
                     file: header.file,
                     pos,
@@ -789,7 +807,11 @@ async fn accept_files(e: Engine, conn: Connection, id: TransferId, mut files: Ve
                 return;
             }
         }
-        let _ = out.flush().await;
+        if let Err(err) = writer.flush().await {
+            let _ = ev.send(DataEv::Io(io_kind(&err)));
+            return;
+        }
+        let out = writer.into_inner();
         if hasher.finalize() != blake3::Hash::from_bytes(expected) {
             drop(out);
             let _ = tokio::fs::remove_file(&part).await;
@@ -801,7 +823,7 @@ async fn accept_files(e: Engine, conn: Connection, id: TransferId, mut files: Ve
         let Ok(permit) = finishing.clone().acquire_owned().await else { return };
         handed_off[i] = true;
         let (e, ev, wanted, file) = (e.clone(), ev.clone(), f.final_path.clone(), header.file);
-        tokio::spawn(async move {
+        finish_tasks.spawn(async move {
             let _permit = permit;
             let _ = out.sync_all().await;
             drop(out);

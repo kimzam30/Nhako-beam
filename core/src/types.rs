@@ -247,6 +247,21 @@ pub struct UpdateInfo {
     pub version: String,
     /// Its release page, where the downloads are.
     pub url: String,
+    /// Direct installer asset URL for this platform/ABI, when present.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub asset_url: Option<String>,
+    /// Filename of the matched installer asset.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub asset_name: Option<String>,
+    /// Size in bytes of the matched installer asset.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub asset_size: Option<u64>,
+    /// Minisign `.sig` asset URL for the matched installer.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sig_url: Option<String>,
+    /// `SHA256SUMS.txt` asset URL for the release.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sums_url: Option<String>,
 }
 
 /// Files (and or text) shared with a link, for a device without the app (Share via link).
@@ -504,6 +519,23 @@ pub enum EngineEvent {
     Update {
         update: Option<UpdateInfo>,
     },
+    /// Download progress for a one-click update.
+    #[serde(rename_all = "camelCase")]
+    UpdateProgress {
+        version: String,
+        done_bytes: u64,
+        total_bytes: u64,
+    },
+    /// The update finished downloading and passed SHA-256 and minisign checks.
+    UpdateReady {
+        version: String,
+        path: String,
+    },
+    /// The update download or verification failed.
+    UpdateFailed {
+        version: String,
+        reason: String,
+    },
 }
 
 /// Everything the app needs to draw itself, for when its window (re)loads after the engine started.
@@ -644,11 +676,41 @@ mod tests {
             update: Some(UpdateInfo {
                 version: "0.3.0".into(),
                 url: "https://github.com/x/releases/tag/v0.3.0".into(),
+                asset_url: None,
+                asset_name: None,
+                asset_size: None,
+                sig_url: None,
+                sums_url: None,
             }),
         };
         assert_eq!(
             serde_json::to_string(&e).unwrap(),
             r#"{"type":"update","update":{"version":"0.3.0","url":"https://github.com/x/releases/tag/v0.3.0"}}"#
+        );
+        assert_eq!(
+            serde_json::to_string(&EngineEvent::UpdateProgress {
+                version: "1.1.0".into(),
+                done_bytes: 50,
+                total_bytes: 100,
+            })
+            .unwrap(),
+            r#"{"type":"updateProgress","version":"1.1.0","doneBytes":50,"totalBytes":100}"#
+        );
+        assert_eq!(
+            serde_json::to_string(&EngineEvent::UpdateReady {
+                version: "1.1.0".into(),
+                path: "/tmp/a.deb".into(),
+            })
+            .unwrap(),
+            r#"{"type":"updateReady","version":"1.1.0","path":"/tmp/a.deb"}"#
+        );
+        assert_eq!(
+            serde_json::to_string(&EngineEvent::UpdateFailed {
+                version: "1.1.0".into(),
+                reason: "bad signature".into(),
+            })
+            .unwrap(),
+            r#"{"type":"updateFailed","version":"1.1.0","reason":"bad signature"}"#
         );
 
         let f = FileItem {

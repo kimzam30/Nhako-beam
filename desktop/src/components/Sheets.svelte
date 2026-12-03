@@ -111,7 +111,13 @@
   // Send to several: tick devices, then one button sends to all. With none ticked a tap sends.
   let picked = $state<string[]>([]);
   $effect(() => {
-    if (app.sheet?.kind !== 'send') picked = [];
+    if (app.sheet?.kind !== 'send') {
+      picked = [];
+      return;
+    }
+    const live = new Set(app.devices.filter((d) => d.reachable || d.wakeable).map((d) => d.id));
+    const next = picked.filter((id) => live.has(id));
+    if (next.length !== picked.length) picked = next;
   });
   function pick(id: string) {
     if (picked.includes(id)) picked = picked.filter((x) => x !== id);

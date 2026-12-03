@@ -207,6 +207,11 @@ data class UpdateInfo(
     val version: String,
     /** Its release page, where the downloads are. */
     val url: String,
+    val assetUrl: String? = null,
+    val assetName: String? = null,
+    val assetSize: Long? = null,
+    val sigUrl: String? = null,
+    val sumsUrl: String? = null,
 )
 
 /** Files (and or text) shared with a link, for a device without the app (Share via link). */
@@ -409,6 +414,18 @@ sealed interface EngineEvent {
     /** A newer version is out (or, null, none is). */
     @Serializable @SerialName("update")
     data class Update(val update: UpdateInfo? = null) : EngineEvent
+
+    /** Download progress for a one-click update. */
+    @Serializable @SerialName("updateProgress")
+    data class UpdateProgress(val version: String, val doneBytes: Long, val totalBytes: Long) : EngineEvent
+
+    /** The update finished downloading and passed SHA-256 and minisign verification. */
+    @Serializable @SerialName("updateReady")
+    data class UpdateReady(val version: String, val path: String) : EngineEvent
+
+    /** The update download or verification failed. */
+    @Serializable @SerialName("updateFailed")
+    data class UpdateFailed(val version: String, val reason: String) : EngineEvent
 
     @Serializable @SerialName("snapshot")
     data class SnapshotEvent(val snapshot: Snapshot) : EngineEvent

@@ -166,6 +166,16 @@ export interface UpdateInfo {
   version: string;
   /** Its release page, where the downloads are. */
   url: string;
+  /** Direct installer asset URL for this platform, when present. */
+  assetUrl?: string;
+  /** Filename of the matched installer asset. */
+  assetName?: string;
+  /** Size in bytes of the matched installer asset. */
+  assetSize?: number;
+  /** Minisign .sig asset URL. */
+  sigUrl?: string;
+  /** SHA256SUMS.txt asset URL. */
+  sumsUrl?: string;
 }
 
 /** Files (and or text) shared with a link, for a device without the app (Share via link). */
@@ -314,6 +324,12 @@ export type EngineEvent =
   | { type: 'linkShare'; share: LinkShare | null }
   /** A newer version is out (or, null, none is). */
   | { type: 'update'; update: UpdateInfo | null }
+  /** Download progress for a one-click update. */
+  | { type: 'updateProgress'; version: string; doneBytes: number; totalBytes: number }
+  /** The update finished downloading and passed SHA-256 and minisign verification. */
+  | { type: 'updateReady'; version: string; path: string }
+  /** The update download or verification failed. */
+  | { type: 'updateFailed'; version: string; reason: string }
   /** Redraw from this (the engine restarted, or the window fell behind). Replaces devices and requests. */
   | { type: 'snapshot'; snapshot: Snapshot };
 
@@ -386,6 +402,10 @@ export interface Engine {
   /** Settings > About > Check for new versions. null in builds that get updates from a store. */
   getUpdateCheck(): Promise<boolean | null>;
   setUpdateCheck(on: boolean): Promise<void>;
+  /** Starts downloading and verifying the pending update (SHA-256 + minisign). */
+  downloadUpdate?(): Promise<void>;
+  /** Runs the verified platform installer (Windows NSIS or Linux pkexec apt-get) and restarts. */
+  installUpdate?(path: string): Promise<void>;
 
   /** Forgets every History entry. Received files stay where they are. */
   clearHistory(): void;

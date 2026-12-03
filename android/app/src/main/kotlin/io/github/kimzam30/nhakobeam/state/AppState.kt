@@ -99,6 +99,8 @@ interface PlatformHooks {
     /** Puts text on the clipboard. False if it couldn't. */
     fun writeClipboard(text: String): Boolean = false
     fun openLink(url: String) {}
+    /** Installs a verified APK update via PackageInstaller. */
+    fun installUpdate(path: String): Result<Unit> = Result.failure(UnsupportedOperationException("Not supported"))
     /** Android lets the app run in the background as it likes (no battery limits on it). */
     fun backgroundAllowed(): Boolean = true
     /** Asks Android to stop limiting the app in the background (one system prompt). */
@@ -172,6 +174,15 @@ class AppState(val engine: Engine, val prefs: Prefs, private val scope: Coroutin
     var toasts by mutableStateOf(listOf<Toast>())
     /** Bumped to make a device orb play its bouncy pulse. */
     var pulse by mutableStateOf(mapOf<String, Int>())
+    /** Toast notification state for one-click updates. */
+    sealed interface UpdateState {
+        data object Idle : UpdateState
+        data class Downloading(val doneBytes: Long, val totalBytes: Long) : UpdateState
+        data class Ready(val path: String) : UpdateState
+        data class Failed(val reason: String) : UpdateState
+    }
+    var updateState by mutableStateOf<UpdateState>(UpdateState.Idle)
+
     /** Transfers the user dismissed. */
     var dismissed by mutableStateOf(setOf<String>())
     var connection by mutableStateOf<Connection>(Connection.Public)
@@ -341,7 +352,13 @@ class AppState(val engine: Engine, val prefs: Prefs, private val scope: Coroutin
             is EngineEvent.TrustWaiting -> (sheet as? Sheet.TrustWait)?.let { if (it.deviceId == e.deviceId) sheet = it.copy(check = e.check) }
             is EngineEvent.TrustEnded -> trustEnded(e.deviceId, e.outcome)
             is EngineEvent.LinkShareChanged -> onLinkShare(e.share)
-            is EngineEvent.Update -> update = e.update
+            is EngineEvent.Update -> {
+                update = e.update
+                if (e.update == null) updateState = UpdateState.Idle
+            }
+            is EngineEvent.UpdateProgress -> updateState = UpdateState.Downloading(e.doneBytes, e.totalBytes)
+            is EngineEvent.UpdateReady -> updateState = UpdateState.Ready(e.path)
+            is EngineEvent.UpdateFailed -> updateState = UpdateState.Failed(e.reason)
             is EngineEvent.SnapshotEvent -> applySnapshot(e.snapshot)
         }
         afterEvent(e)
@@ -622,6 +639,31 @@ class AppState(val engine: Engine, val prefs: Prefs, private val scope: Coroutin
     /** Opens the release page, where the downloads are. */
     fun openUpdate() {
         update?.let { openLink(it.url) }
+    }
+
+    /** Downloads and verifies the update in-app when available, else opens the release page. */
+    fun startUpdate() {
+        val u = update ?: return
+        if (u.assetUrl == null) {
+            openUpdate()
+            return
+        }
+        updateState = UpdateState.Downloading(0L, u.assetSize ?: 0L)
+        scope.launch {
+            try {
+                engine.downloadUpdate()
+            } catch (e: Exception) {
+                updateState = UpdateState.Failed(e.message ?: t("update.failed"))
+            }
+        }
+    }
+
+    /** Launches the Android PackageInstaller prompt for the verified APK. */
+    fun installUpdate() {
+        val ready = updateState as? UpdateState.Ready ?: return
+        platform.installUpdate(ready.path).onFailure { e ->
+            toast(e.message ?: t("update.failed"), ToastTone.Danger)
+        }
     }
 
     // ---------- Trust from Nearby ----------

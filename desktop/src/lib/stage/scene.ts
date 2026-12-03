@@ -359,8 +359,20 @@ export async function createStage(canvas: HTMLCanvasElement, opts: StageOptions)
     r.blob.scale.setScalar(0.95 * opts.mascotScale * (1 - Math.min(0.5, r.rig.position.y / 4)));
   }
 
+  function disposeGroup(group: THREE.Object3D, disposeMaterial: boolean) {
+    group.traverse((obj) => {
+      const mesh = obj as THREE.Mesh;
+      if (mesh.geometry) mesh.geometry.dispose();
+      if (disposeMaterial && mesh.material) {
+        if (Array.isArray(mesh.material)) mesh.material.forEach((m) => m.dispose());
+        else mesh.material.dispose();
+      }
+    });
+  }
+
   function frame(now: number) {
     raf = 0;
+    if (!visible || paused || document.hidden || document.documentElement.classList.contains('still-app')) return;
     const calm = CALM.has(mood) && !sparks.some((s) => s.m.visible) && !arcs.length;
     const gap = light ? (calm ? 99 : 49) : calm ? 31 : 0;
     if (!reduced && gap && now - lastDrawn < gap) {
@@ -417,6 +429,7 @@ export async function createStage(canvas: HTMLCanvasElement, opts: StageOptions)
       s.blob?.scale.setScalar(0.55 * Math.max(0.001, s.pop.x));
       if (s.leaving && s.pop.x < 0.02) {
         scene.remove(s.group);
+        disposeGroup(s.group, true);
         if (s.blob) scene.remove(s.blob);
         devices.delete(id);
       }
@@ -459,6 +472,7 @@ export async function createStage(canvas: HTMLCanvasElement, opts: StageOptions)
       const a = (now - arc.born) / 420;
       if (a >= 1) {
         scene.remove(arc.group);
+        disposeGroup(arc.group, false);
         arcs.splice(i, 1);
         continue;
       }
@@ -581,6 +595,17 @@ export async function createStage(canvas: HTMLCanvasElement, opts: StageOptions)
     },
     setPaused(p) {
       paused = p;
+      if (p) {
+        if (raf) {
+          cancelAnimationFrame(raf);
+          raf = 0;
+        }
+        if (nap) {
+          clearTimeout(nap);
+          nap = 0;
+        }
+        return;
+      }
       last = performance.now();
       wake();
     },

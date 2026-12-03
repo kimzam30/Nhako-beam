@@ -76,6 +76,10 @@ pub fn safe_name(name: &str) -> String {
         let cut = out.char_indices().nth_back(0).map(|(i, _)| i).unwrap_or(0);
         out.truncate(cut);
     }
+    out = out.trim_end_matches(['.', ' ']).to_string();
+    if out.is_empty() {
+        out = "file".into();
+    }
     out
 }
 

@@ -174,13 +174,27 @@ impl Engine {
             received_at: now_ms(),
             replaces: replaces.map(|old| device_id(&old)),
         };
-        self.st().trust_asks.insert(
-            peer,
-            Asked {
-                request: request.clone(),
-                decide: Some(decide),
-            },
-        );
+        let busy = {
+            let mut st = self.st();
+            if st.trust_asks.len() >= ASKS_WAITING || st.trust_asks.contains_key(&peer) {
+                true
+            } else {
+                st.trust_asks.insert(
+                    peer,
+                    Asked {
+                        request: request.clone(),
+                        decide: Some(decide),
+                    },
+                );
+                false
+            }
+        };
+        if busy {
+            let _ = wire::write_frame(&mut send, &TrustMsg::Answer(TrustAnswer::Busy)).await;
+            let _ = send.finish();
+            let _ = tokio::time::timeout(Duration::from_secs(3), conn.closed()).await;
+            return Ok(());
+        }
         self.emit(EngineEvent::TrustAsk { request });
         let answer = tokio::select! {
             a = decided => a.ok(),

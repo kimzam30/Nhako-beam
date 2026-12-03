@@ -127,6 +127,7 @@ fun SettingsScreen(app: AppState, prefs: Prefs, scroll: androidx.compose.foundat
         Column(
             Modifier.weight(1f).fillMaxWidth().verticalScroll(scroll).windowInsetsPadding(WindowInsets.navigationBars)
                 .padding(horizontal = NhakoSpace.s5).padding(top = NhakoSpace.s3, bottom = NhakoSpace.s9),
+            horizontalAlignment = Alignment.CenterHorizontally,
         ) {
         Column(Modifier.widthIn(max = 640.dp), verticalArrangement = Arrangement.spacedBy(NhakoSpace.s7)) {
             Section(0, t("settings.section.device")) {

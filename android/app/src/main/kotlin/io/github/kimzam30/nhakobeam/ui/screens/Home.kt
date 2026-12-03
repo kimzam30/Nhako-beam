@@ -160,15 +160,43 @@ fun HomeScreen(app: AppState) {
             }
             val update = app.update
             if (update != null && app.updateSeen != update.version) {
-                NBanner(
-                    t("update.available", "version" to update.version),
-                    icon = "sparkle",
-                    tone = BannerTone.Info,
-                    actionLabel = t("update.download"),
-                    onAction = { app.openUpdate() },
-                    otherLabel = t("update.later"),
-                    onOther = { app.hideUpdate() },
-                )
+                when (val st = app.updateState) {
+                    is io.github.kimzam30.nhakobeam.state.AppState.UpdateState.Idle -> NBanner(
+                        t("update.available", "version" to update.version),
+                        icon = "sparkle",
+                        tone = BannerTone.Info,
+                        actionLabel = t("update.download"),
+                        onAction = { app.startUpdate() },
+                        otherLabel = t("update.later"),
+                        onOther = { app.hideUpdate() },
+                    )
+                    is io.github.kimzam30.nhakobeam.state.AppState.UpdateState.Downloading -> {
+                        val pct = if (st.totalBytes > 0) ((st.doneBytes * 100) / st.totalBytes).coerceIn(0, 100).toInt() else 0
+                        NBanner(
+                            t("update.downloading", "version" to update.version, "pct" to pct),
+                            icon = "sparkle",
+                            tone = BannerTone.Info,
+                        )
+                    }
+                    is io.github.kimzam30.nhakobeam.state.AppState.UpdateState.Ready -> NBanner(
+                        t("update.ready", "version" to update.version),
+                        icon = "sparkle",
+                        tone = BannerTone.Info,
+                        actionLabel = t("update.install"),
+                        onAction = { app.installUpdate() },
+                        otherLabel = t("update.later"),
+                        onOther = { app.hideUpdate() },
+                    )
+                    is io.github.kimzam30.nhakobeam.state.AppState.UpdateState.Failed -> NBanner(
+                        t("update.failed"),
+                        icon = "warning-circle",
+                        tone = BannerTone.Warning,
+                        actionLabel = t("update.retry"),
+                        onAction = { app.startUpdate() },
+                        otherLabel = t("update.openPage"),
+                        onOther = { app.openUpdate() },
+                    )
+                }
             }
             if (app.serverProblem != null && app.connection is Connection.Own) {
                 val token = app.serverProblem == ServerProblem.TokenRejected
@@ -302,12 +330,14 @@ private fun StatusDot(tone: StatusTone, reduced: Boolean) {
     )
     val ring = tone == StatusTone.Searching && !reduced
     val pulsing = tone == StatusTone.Busy && !reduced
-    val sonar by loopFloat(ring, 0f, 1f, infiniteRepeatable(tween(NhakoMotion.Duration.searchingPulse, easing = LinearOutSlowInEasing)), "sonar")
-    val beat by loopFloat(pulsing, 1f, 1.3f, infiniteRepeatable(tween(440, easing = FastOutSlowInEasing), RepeatMode.Reverse), "beat")
+    val sonar = loopFloat(ring, 0f, 1f, infiniteRepeatable(tween(NhakoMotion.Duration.searchingPulse, easing = LinearOutSlowInEasing)), "sonar")
+    val beat = loopFloat(pulsing, 1f, 1.3f, infiniteRepeatable(tween(440, easing = FastOutSlowInEasing), RepeatMode.Reverse), "beat")
     Box(
         Modifier.size(10.dp).drawBehind {
-            if (ring) drawCircle(color.copy(alpha = 0.6f * (1f - sonar)), radius = size.minDimension / 2 * (1f + 1.6f * sonar))
-            drawCircle(color, radius = size.minDimension / 2 * beat)
+            val s = sonar.value
+            val b = beat.value
+            if (ring) drawCircle(color.copy(alpha = 0.6f * (1f - s)), radius = size.minDimension / 2 * (1f + 1.6f * s))
+            drawCircle(color, radius = size.minDimension / 2 * b)
         },
     )
 }

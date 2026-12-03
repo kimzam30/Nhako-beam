@@ -1,10 +1,13 @@
 package io.github.kimzam30.nhakobeam.platform
 
 import android.app.Notification
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.media.MediaScannerConnection
 import android.net.wifi.WifiManager
+import android.os.PowerManager
 import android.os.SystemClock
 import android.util.Log
 import androidx.core.content.ContextCompat
@@ -151,6 +154,37 @@ class Background(private val context: Context, private val app: AppState, privat
     private val postedRequests = mutableSetOf<String>()
     private val finished = mutableSetOf<String>()
 
+    private var screenOn: Boolean =
+        (context.applicationContext.getSystemService(Context.POWER_SERVICE) as? PowerManager)?.isInteractive ?: true
+
+    init {
+        val filter = IntentFilter().apply {
+            addAction(Intent.ACTION_SCREEN_ON)
+            addAction(Intent.ACTION_SCREEN_OFF)
+        }
+        runCatching {
+            ContextCompat.registerReceiver(
+                context.applicationContext,
+                object : BroadcastReceiver() {
+                    override fun onReceive(ctx: Context?, intent: Intent?) {
+                        when (intent?.action) {
+                            Intent.ACTION_SCREEN_ON -> {
+                                screenOn = true
+                                updateMulticast()
+                            }
+                            Intent.ACTION_SCREEN_OFF -> {
+                                screenOn = false
+                                updateMulticast()
+                            }
+                        }
+                    }
+                },
+                filter,
+                ContextCompat.RECEIVER_NOT_EXPORTED,
+            )
+        }
+    }
+
     private val multicast: WifiManager.MulticastLock? by lazy {
         (context.applicationContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager)
             ?.createMulticastLock("nhako-discovery")
@@ -277,10 +311,11 @@ class Background(private val context: Context, private val app: AppState, privat
 
     /**
      * Phones drop multicast packets to save power unless an app holds this lock. Hold it while the
-     * app is on screen, ready to receive or moving files, so nearby devices show up and stay connected.
+     * app is on screen, woken/ready to receive, moving files, or Always Ready with the screen on.
+     * Released when the screen turns off with no transfer or wake window active to save battery.
      */
     private fun updateMulticast() {
-        val want = foreground || ready || alwaysRunning || app.activeTransfers.isNotEmpty()
+        val want = foreground || ready || (alwaysRunning && screenOn) || app.activeTransfers.isNotEmpty()
         val lock = multicast ?: return
         runCatching {
             if (want && !lock.isHeld) lock.acquire() else if (!want && lock.isHeld) lock.release()

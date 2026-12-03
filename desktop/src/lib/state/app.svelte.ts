@@ -379,6 +379,16 @@ class AppState {
           break;
         case 'update':
           this.update = e.update;
+          if (!e.update) this.updateState = { kind: 'idle' };
+          break;
+        case 'updateProgress':
+          this.updateState = { kind: 'downloading', doneBytes: e.doneBytes, totalBytes: e.totalBytes };
+          break;
+        case 'updateReady':
+          this.updateState = { kind: 'ready', path: e.path };
+          break;
+        case 'updateFailed':
+          this.updateState = { kind: 'failed', reason: e.reason };
           break;
         case 'snapshot':
           this.applySnapshot(e.snapshot);
@@ -1021,6 +1031,35 @@ class AppState {
   /** Opens the release page, where the downloads are. */
   openUpdate(): void {
     if (this.update) void this.openLink(this.update.url);
+  }
+
+  /** One-click update download state for the Home banner. */
+  updateState = $state<
+    | { kind: 'idle' }
+    | { kind: 'downloading'; doneBytes: number; totalBytes: number }
+    | { kind: 'ready'; path: string }
+    | { kind: 'failed'; reason: string }
+  >({ kind: 'idle' });
+
+  /** Downloads and verifies the update in-app when available, else opens the release page. */
+  startUpdate(): void {
+    if (!this.update) return;
+    if (!this.update.assetUrl || !this.engine.downloadUpdate) {
+      this.openUpdate();
+      return;
+    }
+    this.updateState = { kind: 'downloading', doneBytes: 0, totalBytes: this.update.assetSize ?? 0 };
+    this.engine.downloadUpdate().catch((e) => {
+      this.updateState = { kind: 'failed', reason: message(e) };
+    });
+  }
+
+  /** Runs the verified platform installer (Windows NSIS or Linux pkexec apt-get) and restarts. */
+  installUpdate(): void {
+    if (this.updateState.kind !== 'ready' || !this.engine.installUpdate) return;
+    this.engine.installUpdate(this.updateState.path).catch((e) => {
+      this.toast(message(e), 'danger');
+    });
   }
 
   // ---------- Trust from Nearby ----------

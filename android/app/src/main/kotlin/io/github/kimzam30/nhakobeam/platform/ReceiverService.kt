@@ -47,4 +47,9 @@ class ReceiverService : Service() {
             START_NOT_STICKY
         }
     }
+
+    override fun onDestroy() {
+        (application as? NhakoApplication)?.background?.alwaysStopped()
+        super.onDestroy()
+    }
 }

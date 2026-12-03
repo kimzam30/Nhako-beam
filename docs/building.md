@@ -61,19 +61,6 @@ Things to know:
 - Without the release key, each computer signs with its own debug key, and so does the Build workflow. If Android says **"App not installed"** when you update, the new .apk was signed with a different key: uninstall Nhako Beam first, then install. That also resets the app's device key, so pair your devices again.
 - Google Play Protect may warn about an app it hasn't seen. Choose "Install anyway".
 
-### From VS Code
-
-Open the `Nhako-beam` folder in VS Code, then **Terminal > Run Task...** (or Ctrl+Shift+B for the
-first one):
-
-- **Build Android APK (arm64, quick):** the .apk for almost every phone, in a few minutes after the
-  first build.
-- **Build Android APK (all phones, with tests):** the full check, as the GitHub workflow does.
-- **Install APK on the phone (USB):** with the phone plugged in and USB debugging on.
-
-The tasks run the same scripts as above (`.vscode/tasks.json`), so the setup steps are the same.
-You can also type the commands in VS Code's terminal (Terminal > New Terminal).
-
 ### Push wake-up (optional)
 
 So your other devices can wake the phone while Nhako Beam is closed: set up the free wake service

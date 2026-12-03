@@ -11,6 +11,18 @@ use std::path::Path;
 /// the app, and those may allow only Private networks or block.
 pub const RULE: &str = "Nhako Beam (nearby devices)";
 
+/// Rejects paths containing shell metacharacters or control characters before elevation.
+pub fn safe_exe_path(exe: &Path) -> Option<String> {
+    let s = exe.to_str()?;
+    if s.is_empty()
+        || s.chars()
+            .any(|c| matches!(c, '"' | '&' | '|' | '%' | '^' | '<' | '>' | '`' | '$' | '\r' | '\n' | '\0'))
+    {
+        return None;
+    }
+    Some(s.to_string())
+}
+
 /// The command (for `cmd /c`) that allows `exe` in on every network profile: it first removes every
 /// rule for `exe`, including the ones Windows made from its prompt (a Block rule there would win
 /// over any Allow), then adds ours. The installer runs the same (`windows/hooks.nsh`).
@@ -84,10 +96,16 @@ pub fn profiles() -> Vec<Profile> {
 pub fn allow(exe: &Path) -> std::io::Result<bool> {
     #[cfg(windows)]
     {
-        // PowerShell's Start-Process is the plain way to get the elevation prompt; single quotes
-        // inside its string are doubled.
-        let cmd = allow_command(exe).replace('\'', "''");
-        let script = format!("Start-Process -FilePath cmd -ArgumentList '/c {cmd}' -Verb RunAs -WindowStyle Hidden -Wait");
+        let clean = safe_exe_path(exe).ok_or_else(|| std::io::Error::new(std::io::ErrorKind::InvalidInput, "unsafe executable path"))?;
+        let ps_exe = clean.replace('\'', "''");
+        let inner = format!(
+            "& netsh advfirewall firewall delete rule name=all ('program=' + '{ps_exe}') | Out-Null; \
+             & netsh advfirewall firewall add rule ('name=' + '{RULE}') dir=in action=allow ('program=' + '{ps_exe}') enable=yes profile=any | Out-Null"
+        );
+        let script = format!(
+            "Start-Process -FilePath powershell -ArgumentList @('-NoProfile','-NonInteractive','-Command','{}') -Verb RunAs -WindowStyle Hidden -Wait",
+            inner.replace('\'', "''")
+        );
         let _ = hidden("powershell").args(["-NoProfile", "-NonInteractive", "-Command", &script]).status()?;
         Ok(rule_present() == Some(true))
     }
@@ -120,6 +138,14 @@ mod tests {
         assert!(add.contains(r#"name="Nhako Beam (nearby devices)""#));
         assert!(add.contains("dir=in action=allow"));
         assert!(add.contains("profile=any"));
+    }
+
+    #[test]
+    fn rejects_shell_metacharacters_in_exe_path() {
+        assert!(safe_exe_path(Path::new(r"C:\Users\kim\AppData\Local\Nhako Beam\nhako-beam.exe")).is_some());
+        assert!(safe_exe_path(Path::new(r"C:\bad&calc\nhako-beam.exe")).is_none());
+        assert!(safe_exe_path(Path::new(r#"C:\bad"quote\nhako-beam.exe"#)).is_none());
+        assert!(safe_exe_path(Path::new(r"C:\bad%TEMP%\nhako-beam.exe")).is_none());
     }
 
     #[test]

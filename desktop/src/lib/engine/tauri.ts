@@ -237,6 +237,14 @@ export class TauriEngine implements Engine {
     return invoke('set_update_check', { on });
   }
 
+  downloadUpdate(): Promise<void> {
+    return invoke('download_update');
+  }
+
+  installUpdate(path: string): Promise<void> {
+    return invoke('install_update', { path });
+  }
+
   clearHistory(): void {
     this.fire('clear_history');
   }

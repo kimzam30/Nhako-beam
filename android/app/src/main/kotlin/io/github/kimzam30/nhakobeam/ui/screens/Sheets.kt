@@ -275,11 +275,13 @@ private fun SendContent(app: AppState) {
     // Send to several: tick devices (or long-press one), then one button sends to all. With none
     // ticked a tap sends right away.
     var picked by remember { mutableStateOf(listOf<String>()) }
+    val liveIds = remember(trusted, nearby) { (trusted + nearby).map { it.id }.toSet() }
+    val activePicked = picked.filter { it in liveIds }
     fun pick(id: String) {
         picked = when {
-            id in picked -> picked - id
-            picked.size < io.github.kimzam30.nhakobeam.state.MAX_DEVICES -> picked + id
-            else -> picked.also { app.toast(t("send.many.max", "count" to io.github.kimzam30.nhakobeam.state.MAX_DEVICES)) }
+            id in activePicked -> activePicked - id
+            activePicked.size < io.github.kimzam30.nhakobeam.state.MAX_DEVICES -> activePicked + id
+            else -> activePicked.also { app.toast(t("send.many.max", "count" to io.github.kimzam30.nhakobeam.state.MAX_DEVICES)) }
         }
     }
     var i = 0
@@ -288,16 +290,16 @@ private fun SendContent(app: AppState) {
         BasicText(label, style = NhakoType.footnote.style(c.textSecondary).copy(fontWeight = FontWeight(600)))
         Column {
             for (d in list) androidx.compose.runtime.key(d.id) {
-                DeviceRow(app, d, i++, picked = d.id in picked, picking = picked.isNotEmpty(), onPick = { pick(d.id) })
+                DeviceRow(app, d, i++, picked = d.id in activePicked, picking = activePicked.isNotEmpty(), onPick = { pick(d.id) })
             }
         }
     }
-    val label = when (picked.size) {
+    val label = when (activePicked.size) {
         0 -> t("send.many.none")
-        1 -> t("send.many.one", "device" to app.deviceName(picked[0]))
-        else -> t("send.many.go", "count" to picked.size)
+        1 -> t("send.many.one", "device" to app.deviceName(activePicked[0]))
+        else -> t("send.many.go", "count" to activePicked.size)
     }
-    NButton(label, { app.sendToMany(picked) }, enabled = picked.isNotEmpty(), full = true)
+    NButton(label, { app.sendToMany(activePicked) }, enabled = activePicked.isNotEmpty(), full = true)
     NButton(t("send.choose.useCode"), { app.sheet = Sheet.ShowCode }, variant = ButtonVariant.Plain, icon = "qr-code", full = true)
     // For a device without the app: a web page on the same Wi-Fi (Share via link).
     Row(
@@ -866,8 +868,10 @@ private fun DevicesContent(app: AppState) {
     val max = io.github.kimzam30.nhakobeam.stage.roomMax(data, width, height)
     val shake = remember { Animatable(0f) }
     val scope = rememberCoroutineScope()
-    BasicText(t("devices.note", "max" to max), style = NhakoType.footnote.style(c.textSecondary))
-    BasicText(t("devices.picked", "n" to layout.room.size, "max" to minOf(max, app.devices.size)), Modifier.graphicsLayer { translationX = shake.value }, style = NhakoType.footnote.style(c.accentText))
+    if (max > 0) {
+        BasicText(t("devices.note", "max" to max), style = NhakoType.footnote.style(c.textSecondary))
+        BasicText(t("devices.picked", "n" to layout.room.size, "max" to minOf(max, app.devices.size)), Modifier.graphicsLayer { translationX = shake.value }, style = NhakoType.footnote.style(c.accentText))
+    }
     for (d in io.github.kimzam30.nhakobeam.stage.roomOrder(app.devices)) {
         val usable = d.reachable || d.wakeable
         val inRoom = layout.room.any { it.device.id == d.id }
@@ -891,20 +895,22 @@ private fun DevicesContent(app: AppState) {
                     BasicText(t(if (d.reachable) "devices.ready" else if (d.wakeable) "home.orb.asleep" else "home.orb.offline"), style = NhakoType.footnote.style(c.textSecondary))
                 }
             }
-            val interaction = remember { MutableInteractionSource() }
-            Box(
-                Modifier.size(48.dp).pressScale(interaction, 0.86f).clickable(interaction, null, role = Role.Checkbox) {
-                    if (app.toggleRoom(d.id, data, width, height)) NhakoHaptic.ToggleOn.perform(view)
-                    else {
-                        NhakoHaptic.Decline.perform(view)
-                        scope.launch { shake.snapTo(10f); shake.animateTo(0f, spring(dampingRatio = 0.3f, stiffness = 900f)) }
+            if (max > 0) {
+                val interaction = remember { MutableInteractionSource() }
+                Box(
+                    Modifier.size(48.dp).pressScale(interaction, 0.86f).clickable(interaction, null, role = Role.Checkbox) {
+                        if (app.toggleRoom(d.id, data, width, height)) NhakoHaptic.ToggleOn.perform(view)
+                        else {
+                            NhakoHaptic.Decline.perform(view)
+                            scope.launch { shake.snapTo(10f); shake.animateTo(0f, spring(dampingRatio = 0.3f, stiffness = 900f)) }
+                        }
+                    }.semantics { contentDescription = t("devices.keep", "device" to d.name); stateDescription = if (inRoom) "on" else "off" },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    val s by animateFloatAsState(if (inRoom) 1f else 0f, NhakoMotion.bouncy.spec(), label = "tick")
+                    Box(Modifier.size(28.dp).clip(RoundedCornerShape(9.dp)).background(if (inRoom) c.accent else c.fill), contentAlignment = Alignment.Center) {
+                        PhIcon("check", Modifier.graphicsLayer { scaleX = s; scaleY = s; alpha = s.coerceIn(0f, 1f) }, size = 18.dp, tint = c.onAccent, weight = IconWeight.Bold)
                     }
-                }.semantics { contentDescription = t("devices.keep", "device" to d.name); stateDescription = if (inRoom) "on" else "off" },
-                contentAlignment = Alignment.Center,
-            ) {
-                val s by animateFloatAsState(if (inRoom) 1f else 0f, NhakoMotion.bouncy.spec(), label = "tick")
-                Box(Modifier.size(28.dp).clip(RoundedCornerShape(9.dp)).background(if (inRoom) c.accent else c.fill), contentAlignment = Alignment.Center) {
-                    PhIcon("check", Modifier.graphicsLayer { scaleX = s; scaleY = s; alpha = s.coerceIn(0f, 1f) }, size = 18.dp, tint = c.onAccent, weight = IconWeight.Bold)
                 }
             }
         }
