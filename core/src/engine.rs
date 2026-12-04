@@ -92,6 +92,8 @@ pub struct EngineConfig {
     /// GitHub's list of releases, looked at once a day for a newer version. `None` in builds that
     /// get updates from a store, and in the command line tool.
     pub update_url: Option<url::Url>,
+    /// Platform/ABI target key used to match release assets (e.g. `linux-amd64`, `android-arm64-v8a`).
+    pub update_target: Option<String>,
     /// How long a shared link works (Share via link).
     pub share_for: Duration,
     /// Tests: the address Share via link serves on, instead of this device's own on the network.
@@ -117,6 +119,7 @@ impl EngineConfig {
             wake_url: wake::default_url(),
             wake_for: wake::WAKE_FOR,
             update_url: crate::update::default_url(),
+            update_target: crate::update::current_target(None),
             share_for: crate::share::SHARE_FOR,
             test_share_ip: None,
         }
@@ -369,6 +372,8 @@ pub(crate) struct Inner {
     pub code_task: Mutex<Option<JoinHandle<()>>>,
     /// The app is on screen (see `set_foreground`).
     foreground: std::sync::atomic::AtomicBool,
+    /// Prevents concurrent update downloads from racing on the same `.part` file.
+    update_downloading: std::sync::atomic::AtomicBool,
     /// Wakes the background timers when the app comes back on screen, so they speed up at once.
     woke: tokio::sync::Notify,
     /// Connections turned away by `peer_allowed`, for Copy diagnostics.
@@ -576,6 +581,7 @@ impl Engine {
             tasks: Mutex::new(Vec::new()),
             code_task: Mutex::new(None),
             foreground: std::sync::atomic::AtomicBool::new(true),
+            update_downloading: std::sync::atomic::AtomicBool::new(false),
             woke: tokio::sync::Notify::new(),
             turned_away: std::sync::atomic::AtomicU64::new(0),
         };
@@ -1162,7 +1168,31 @@ impl Engine {
         s.state
             .update_found
             .clone()
-            .filter(|u| s.state.update_check && crate::update::newer(&u.version, env!("CARGO_PKG_VERSION")))
+            .filter(|u| crate::update::newer(&u.version, env!("CARGO_PKG_VERSION")))
+    }
+
+    /// Checks GitHub immediately for a newer version, bypassing the daily throttle and auto-check
+    /// toggle. Persists the result and emits `EngineEvent::Update`.
+    pub async fn check_update(&self, target: Option<&str>) -> Result<Option<UpdateInfo>, String> {
+        let url = self.inner.cfg.update_url.clone().ok_or("updates are managed by your store")?;
+        let resolved_target = target
+            .and_then(|t| crate::update::current_target(Some(t)))
+            .or_else(|| self.inner.cfg.update_target.clone());
+        let found = crate::update::check_for(&url, env!("CARGO_PKG_VERSION"), resolved_target.as_deref()).await?;
+        {
+            let mut s = self.store();
+            s.state.update_checked_at = now_ms();
+            s.state.update_found = found.clone();
+            if let Err(err) = s.save() {
+                warn!("couldn't save the update check: {err}");
+            }
+        }
+        if let Some(u) = &found {
+            info!("Nhako Beam {} is out", u.version);
+        }
+        let latest = self.update_found();
+        self.emit(EngineEvent::Update { update: latest.clone() });
+        Ok(latest)
     }
 
     /// Looks for a new version when it's on, a day has passed, and the last failed try was over
@@ -1183,8 +1213,9 @@ impl Engine {
             st.update_tried = Some(Instant::now());
         }
         let e = self.clone();
+        let target = self.inner.cfg.update_target.clone();
         tokio::spawn(async move {
-            match crate::update::check(&url, env!("CARGO_PKG_VERSION")).await {
+            match crate::update::check_for(&url, env!("CARGO_PKG_VERSION"), target.as_deref()).await {
                 Ok(found) => {
                     {
                         let mut s = e.store();
@@ -1209,14 +1240,33 @@ impl Engine {
     pub fn download_update(&self, target: Option<String>) -> Result<(), String> {
         let url = self.inner.cfg.update_url.clone().ok_or("updates are managed by your store")?;
         let found = self.update_found().ok_or("no update available")?;
+        if self
+            .inner
+            .update_downloading
+            .compare_exchange(false, true, std::sync::atomic::Ordering::AcqRel, std::sync::atomic::Ordering::Acquire)
+            .is_err()
+        {
+            return Err("an update download is already in progress".into());
+        }
         let dest_dir = self.inner.cfg.config_dir.join("updates");
+        let resolved_target = target
+            .as_deref()
+            .and_then(|t| crate::update::current_target(Some(t)))
+            .or_else(|| self.inner.cfg.update_target.clone());
         let e = self.clone();
         tokio::spawn(async move {
+            struct ClearDownloading(Arc<Inner>);
+            impl Drop for ClearDownloading {
+                fn drop(&mut self) {
+                    self.0.update_downloading.store(false, std::sync::atomic::Ordering::Release);
+                }
+            }
+            let _guard = ClearDownloading(e.inner.clone());
             let version = found.version.clone();
             let info = if found.asset_url.is_some() && target.is_none() {
                 found
             } else {
-                match crate::update::check_for(&url, env!("CARGO_PKG_VERSION"), target.as_deref()).await {
+                match crate::update::check_for(&url, env!("CARGO_PKG_VERSION"), resolved_target.as_deref()).await {
                     Ok(Some(u)) => u,
                     Ok(None) => {
                         e.emit(EngineEvent::UpdateFailed {

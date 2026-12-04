@@ -1033,6 +1033,28 @@ class AppState {
     if (this.update) void this.openLink(this.update.url);
   }
 
+  /** Manual "Check for updates" button state in Settings. */
+  updateCheckStatus = $state<'idle' | 'checking' | 'upToDate' | 'error'>('idle');
+
+  /** Checks GitHub immediately for a newer version, bypassing the daily throttle. */
+  async checkUpdateNow(): Promise<void> {
+    if (this.updateCheckStatus === 'checking' || !this.engine.checkUpdate) return;
+    this.updateCheckStatus = 'checking';
+    try {
+      const found = await this.engine.checkUpdate();
+      this.update = found;
+      if (found) {
+        this.updateSeen = null;
+        this.updateCheckStatus = 'idle';
+      } else {
+        this.updateCheckStatus = 'upToDate';
+      }
+    } catch {
+      this.updateCheckStatus = 'error';
+      this.toast(t('settings.about.checkFailed'), 'danger');
+    }
+  }
+
   /** One-click update download state for the Home banner. */
   updateState = $state<
     | { kind: 'idle' }

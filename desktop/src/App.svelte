@@ -38,18 +38,18 @@
     root.dataset.platform = app.isAndroid ? 'android' : 'desktop';
   });
 
-  // Screen transitions: forward slides in 24 from the right on the gentle spring while the old
+  // Screen transitions: forward slides in 20 from the right on the smooth spring while the old
   // screen fades and shifts 8 the other way. Back is the mirror image.
   function screenIn(_n: Element): TransitionConfig {
-    if (prefs.reducedMotion) return { duration: 150, css: (t) => `opacity:${t}` };
-    const { duration, easing } = springEasing('gentle');
+    if (prefs.reducedMotion) return { duration: 140, css: (t) => `opacity:${t}` };
+    const { duration, easing } = springEasing('smooth');
     const d = app.navDir;
-    return { duration, css: (t) => `opacity:${Math.min(1, t * 2.2)};transform:translateX(${d * 24 * (1 - easing(t))}px)` };
+    return { duration, css: (t) => `opacity:${Math.min(1, t * 2.4)};transform:translate3d(${d * 20 * (1 - easing(t))}px,0,0)` };
   }
   function screenOut(_n: Element): TransitionConfig {
-    if (prefs.reducedMotion) return { duration: 120, css: (t) => `opacity:${t}` };
+    if (prefs.reducedMotion) return { duration: 110, css: (t) => `opacity:${t}` };
     const d = app.navDir;
-    return { duration: 150, css: (t, u) => `opacity:${t};transform:translateX(${-d * 8 * u}px)` };
+    return { duration: 140, css: (t, u) => `opacity:${t};transform:translate3d(${-d * 8 * u}px,0,0)` };
   }
 
   // ---------- Desktop: files dragged in from the file manager ----------

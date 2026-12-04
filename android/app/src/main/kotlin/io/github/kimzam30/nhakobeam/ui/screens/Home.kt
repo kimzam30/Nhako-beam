@@ -116,14 +116,13 @@ fun HomeScreen(app: AppState) {
         }
     }
 
-    val screen = LocalConfiguration.current
     val data = rememberRoomData()
-    val layout = app.roomLayout(data, screen.screenWidthDp.toFloat(), screen.screenHeightDp.toFloat())
     var panelOpen by rememberSaveable { mutableStateOf(true) }
     // Files or text waiting for a device: the buttons come back, so the next step is in reach.
     LaunchedEffect(app.hasStaged) { if (app.hasStaged) panelOpen = true }
 
-    Box(Modifier.fillMaxSize().background(RoomNight)) {
+    androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize().background(RoomNight)) {
+        val layout = app.roomLayout(data, maxWidth.value, maxHeight.value)
         RoomStage(app, layout, data, onPick = ::pick)
         Column(
             Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.statusBars).padding(start = NhakoSpace.s5, end = NhakoSpace.s4, top = NhakoSpace.s3),

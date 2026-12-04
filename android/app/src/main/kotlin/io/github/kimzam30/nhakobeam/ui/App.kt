@@ -65,8 +65,8 @@ fun NhakoBeamApp(app: AppState, prefs: Prefs, intro: Boolean = false) {
                     if (app.sheet != null || app.requests.isNotEmpty()) Modifier.clearAndSetSemantics {} else Modifier,
                     transitionSpec = {
                         val d = app.navDir
-                        if (reduced) fadeIn(tween(150)) togetherWith fadeOut(tween(120))
-                        else (slideInHorizontally(NhakoMotion.gentle.spec()) { d * it / 16 } + fadeIn(tween(NhakoMotion.Duration.base))) togetherWith
+                        if (reduced) fadeIn(tween(140)) togetherWith fadeOut(tween(110))
+                        else (slideInHorizontally(NhakoMotion.smooth.spec()) { d * it / 18 } + fadeIn(tween(NhakoMotion.Duration.fast))) togetherWith
                             (slideOutHorizontally(tween(NhakoMotion.Duration.fast)) { -d * it / 48 } + fadeOut(tween(NhakoMotion.Duration.fast)))
                     },
                     label = "screen",

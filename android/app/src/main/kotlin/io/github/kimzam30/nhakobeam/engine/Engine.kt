@@ -9,6 +9,7 @@ import io.github.kimzam30.nhakobeam.model.RedeemResult
 import io.github.kimzam30.nhakobeam.model.SelfInfo
 import io.github.kimzam30.nhakobeam.model.ServerCheck
 import io.github.kimzam30.nhakobeam.model.Snapshot
+import io.github.kimzam30.nhakobeam.model.UpdateInfo
 import io.github.kimzam30.nhakobeam.model.WhoCanSend
 import kotlinx.coroutines.flow.Flow
 
@@ -94,6 +95,8 @@ interface Engine {
     /** Settings > About > Check for new versions. Null in builds that get updates from a store. */
     suspend fun getUpdateCheck(): Boolean?
     suspend fun setUpdateCheck(on: Boolean)
+    /** Checks GitHub immediately for a newer version, bypassing the daily throttle. */
+    suspend fun checkUpdate(): UpdateInfo? = null
     /** Downloads and verifies the pending APK update (SHA-256 + minisign). */
     suspend fun downloadUpdate() {}
 

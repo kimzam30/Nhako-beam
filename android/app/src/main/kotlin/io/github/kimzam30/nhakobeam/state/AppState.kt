@@ -182,6 +182,9 @@ class AppState(val engine: Engine, val prefs: Prefs, private val scope: Coroutin
         data class Failed(val reason: String) : UpdateState
     }
     var updateState by mutableStateOf<UpdateState>(UpdateState.Idle)
+    /** Manual "Check for updates" button state in Settings. */
+    enum class UpdateCheckStatus { Idle, Checking, UpToDate, Error }
+    var updateCheckStatus by mutableStateOf(UpdateCheckStatus.Idle)
 
     /** Transfers the user dismissed. */
     var dismissed by mutableStateOf(setOf<String>())
@@ -639,6 +642,27 @@ class AppState(val engine: Engine, val prefs: Prefs, private val scope: Coroutin
     /** Opens the release page, where the downloads are. */
     fun openUpdate() {
         update?.let { openLink(it.url) }
+    }
+
+    /** Checks GitHub immediately for a newer version, bypassing the daily throttle. */
+    fun checkUpdateNow() {
+        if (updateCheckStatus == UpdateCheckStatus.Checking) return
+        updateCheckStatus = UpdateCheckStatus.Checking
+        scope.launch {
+            try {
+                val found = engine.checkUpdate()
+                update = found
+                if (found != null) {
+                    updateSeen = null
+                    updateCheckStatus = UpdateCheckStatus.Idle
+                } else {
+                    updateCheckStatus = UpdateCheckStatus.UpToDate
+                }
+            } catch (_: Exception) {
+                updateCheckStatus = UpdateCheckStatus.Error
+                toast(t("settings.about.checkFailed"), ToastTone.Danger)
+            }
+        }
     }
 
     /** Downloads and verifies the update in-app when available, else opens the release page. */

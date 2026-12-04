@@ -265,18 +265,69 @@ fun SettingsScreen(app: AppState, prefs: Prefs, scroll: androidx.compose.foundat
                         }
                         app.update?.let { u ->
                             Separator()
-                            Row(
-                                Modifier.fillMaxWidth().clickable(role = androidx.compose.ui.semantics.Role.Button, onClick = withTap { app.openUpdate() }).padding(vertical = NhakoSpace.s4),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                val style = NhakoType.body.style(c.accentText).copy(fontWeight = androidx.compose.ui.text.font.FontWeight(600))
-                                BasicText(t("update.available", "version" to u.version), Modifier.weight(1f), style = style)
-                                BasicText(t("update.download"), style = style)
-                                Spacer(Modifier.width(NhakoSpace.s1))
-                                PhIcon("arrow-square-out", size = 16.dp, tint = c.accentText, weight = io.github.kimzam30.nhakobeam.ui.theme.IconWeight.Bold)
+                            val style = NhakoType.body.style(c.accentText).copy(fontWeight = androidx.compose.ui.text.font.FontWeight(600))
+                            when (val us = app.updateState) {
+                                is io.github.kimzam30.nhakobeam.state.AppState.UpdateState.Downloading -> {
+                                    val pct = if (us.totalBytes > 0L) ((us.doneBytes * 100L) / us.totalBytes).coerceIn(0L, 99L).toInt() else 0
+                                    Row(Modifier.fillMaxWidth().padding(vertical = NhakoSpace.s4), verticalAlignment = Alignment.CenterVertically) {
+                                        BasicText(t("update.downloading", "version" to u.version, "pct" to pct), Modifier.weight(1f), style = style)
+                                        BasicText("$pct%", style = NhakoType.body.style(c.textSecondary))
+                                    }
+                                }
+                                is io.github.kimzam30.nhakobeam.state.AppState.UpdateState.Ready -> {
+                                    Row(
+                                        Modifier.fillMaxWidth().clickable(role = androidx.compose.ui.semantics.Role.Button, onClick = withTap { app.installUpdate() }).padding(vertical = NhakoSpace.s4),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        BasicText(t("update.ready", "version" to u.version), Modifier.weight(1f), style = style)
+                                        BasicText(t("update.install"), style = style)
+                                        Spacer(Modifier.width(NhakoSpace.s1))
+                                        PhIcon("caret-right", size = 16.dp, tint = c.accentText, weight = io.github.kimzam30.nhakobeam.ui.theme.IconWeight.Bold)
+                                    }
+                                }
+                                is io.github.kimzam30.nhakobeam.state.AppState.UpdateState.Failed -> {
+                                    Row(
+                                        Modifier.fillMaxWidth().clickable(role = androidx.compose.ui.semantics.Role.Button, onClick = withTap { app.startUpdate() }).padding(vertical = NhakoSpace.s4),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        BasicText(t("update.failed"), Modifier.weight(1f), style = style)
+                                        BasicText(t("update.retry"), style = style)
+                                        Spacer(Modifier.width(NhakoSpace.s1))
+                                        PhIcon("arrow-clockwise", size = 16.dp, tint = c.accentText, weight = io.github.kimzam30.nhakobeam.ui.theme.IconWeight.Bold)
+                                    }
+                                }
+                                io.github.kimzam30.nhakobeam.state.AppState.UpdateState.Idle -> {
+                                    Row(
+                                        Modifier.fillMaxWidth().clickable(role = androidx.compose.ui.semantics.Role.Button, onClick = withTap { app.startUpdate() }).padding(vertical = NhakoSpace.s4),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        BasicText(t("update.available", "version" to u.version), Modifier.weight(1f), style = style)
+                                        BasicText(t("update.download"), style = style)
+                                        Spacer(Modifier.width(NhakoSpace.s1))
+                                        PhIcon(if (u.assetUrl != null) "download-simple" else "arrow-square-out", size = 16.dp, tint = c.accentText, weight = io.github.kimzam30.nhakobeam.ui.theme.IconWeight.Bold)
+                                    }
+                                }
                             }
                         }
                         app.updateCheck?.let { on ->
+                            Separator()
+                            val checking = app.updateCheckStatus == io.github.kimzam30.nhakobeam.state.AppState.UpdateCheckStatus.Checking
+                            Row(
+                                Modifier.fillMaxWidth().clickable(enabled = !checking, role = androidx.compose.ui.semantics.Role.Button, onClick = withTap { app.checkUpdateNow() }).padding(vertical = NhakoSpace.s4),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                BasicText(t("settings.about.checkNow"), Modifier.weight(1f), style = NhakoType.body.style(c.textPrimary))
+                                when (app.updateCheckStatus) {
+                                    io.github.kimzam30.nhakobeam.state.AppState.UpdateCheckStatus.Checking ->
+                                        BasicText(t("settings.about.checking"), style = NhakoType.body.style(c.textSecondary))
+                                    io.github.kimzam30.nhakobeam.state.AppState.UpdateCheckStatus.UpToDate ->
+                                        BasicText(t("settings.about.upToDate"), style = NhakoType.body.style(c.textSecondary))
+                                    io.github.kimzam30.nhakobeam.state.AppState.UpdateCheckStatus.Error ->
+                                        BasicText(t("settings.about.checkFailed"), style = NhakoType.body.style(c.danger))
+                                    io.github.kimzam30.nhakobeam.state.AppState.UpdateCheckStatus.Idle ->
+                                        PhIcon("arrow-clockwise", size = 16.dp, tint = c.textSecondary)
+                                }
+                            }
                             Separator()
                             val scope = rememberCoroutineScope()
                             NToggle(on, t("settings.about.updates"), { v ->

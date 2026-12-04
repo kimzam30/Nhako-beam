@@ -148,26 +148,26 @@ private class RoomPixels(val k: Float, val ox: Float, val oy: Float) {
     fun y(w: Float) = oy + w * k
 }
 
-private val roomBitmapCache = java.util.concurrent.ConcurrentHashMap<String, ImageBitmap>()
+private val roomBitmapCache = android.util.LruCache<String, ImageBitmap>(48)
 
 /** Pictures load off the main thread and stay cached so returning to Home never flashes black. */
 @Composable
 private fun roomImage(name: String?): ImageBitmap? {
     val context = LocalContext.current
-    val cached = if (name != null) roomBitmapCache[name] else null
+    val cached = if (name != null) roomBitmapCache.get(name) else null
     val image by produceState(cached, name) {
         if (name == null) {
             value = null
             return@produceState
         }
-        roomBitmapCache[name]?.let {
+        roomBitmapCache.get(name)?.let {
             value = it
             return@produceState
         }
         value = withContext(Dispatchers.IO) {
             runCatching { context.assets.open("$name.webp").use { BitmapFactory.decodeStream(it) }?.asImageBitmap() }
                 .onFailure { Log.w("nhako", "The room picture $name couldn't load: ${it.message}") }.getOrNull()
-                ?.also { roomBitmapCache[name] = it }
+                ?.also { roomBitmapCache.put(name, it) }
         }
     }
     return image

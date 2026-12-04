@@ -26,6 +26,7 @@ import io.github.kimzam30.nhakobeam.model.Side
 import io.github.kimzam30.nhakobeam.model.Snapshot
 import io.github.kimzam30.nhakobeam.model.Transfer
 import io.github.kimzam30.nhakobeam.model.TransferStatus
+import io.github.kimzam30.nhakobeam.model.UpdateInfo
 import io.github.kimzam30.nhakobeam.model.WhoCanSend
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
@@ -66,6 +67,8 @@ class RealEngine(private val context: Context, private val scope: CoroutineScope
         }).also { engine ->
             // F-Droid gets its updates from F-Droid: no check against GitHub there.
             engine.setFromStore(BuildConfig.FROM_STORE)
+            // Tell core this device's primary ABI so automatic and manual update checks match the right APK.
+            android.os.Build.SUPPORTED_ABIS.firstOrNull()?.let { engine.setUpdateTarget(it) }
             // The engine can't tell a phone from a tablet: this is how other devices draw this one.
             engine.setTablet(context.resources.configuration.smallestScreenWidthDp >= 600)
             // Files in a picked folder are opened one at a time as each is sent, never all at once.
@@ -296,6 +299,10 @@ class RealEngine(private val context: Context, private val scope: CoroutineScope
 
     override suspend fun getUpdateCheck(): Boolean? = call { getUpdateCheck() }
     override suspend fun setUpdateCheck(on: Boolean) = call { setUpdateCheck(on) }
+    override suspend fun checkUpdate(): UpdateInfo? {
+        val abi = android.os.Build.SUPPORTED_ABIS.firstOrNull()?.let { "android-$it" }
+        return call { checkUpdate(abi) }?.let { ContractJson.decodeFromString<UpdateInfo>(it) }
+    }
     override suspend fun downloadUpdate() {
         val abi = android.os.Build.SUPPORTED_ABIS.firstOrNull()?.let { "android-$it" }
         call { downloadUpdate(abi) }

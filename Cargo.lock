@@ -4341,7 +4341,7 @@ checksum = "650eef8c711430f1a879fdd01d4745a7deea475becfb90269c06775983bbf086"
 
 [[package]]
 name = "nhako-cli"
-version = "1.1.0"
+version = "1.2.0"
 dependencies = [
  "anyhow",
  "clap",
@@ -4354,7 +4354,7 @@ dependencies = [
 
 [[package]]
 name = "nhako-core"
-version = "1.1.0"
+version = "1.2.0"
 dependencies = [
  "argon2",
  "blake3",
@@ -4389,7 +4389,7 @@ dependencies = [
 
 [[package]]
 name = "nhako-desktop"
-version = "1.1.0"
+version = "1.2.0"
 dependencies = [
  "data-encoding",
  "image",
@@ -4414,7 +4414,7 @@ dependencies = [
 
 [[package]]
 name = "nhako-ffi"
-version = "1.1.0"
+version = "1.2.0"
 dependencies = [
  "nhako-core",
  "serde",
