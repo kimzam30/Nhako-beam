@@ -125,19 +125,20 @@ jobs:
           if-no-files-found: error
           retention-days: 90
 
-      - name: Draft the release
+      - name: Publish the release
         run: |
           set -euo pipefail
           version="${GITHUB_REF_NAME#v}"
           sed -e "s/{{VERSION}}/$version/g" -e "s/{{APK_CERT_SHA256}}/$APK_CERT_SHA256/g" \
             .github/release-notes.md > notes.md
           # Before 1.0, every release is a pre-release.
-          pre=(); [[ "$version" == 0.* ]] && pre=(--prerelease)
+          flags=(--latest); [[ "$version" == 0.* ]] && flags=(--prerelease)
           if gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1; then
-            # A second run for the same tag: replace the files, keep the notes you may have edited.
+            # A second run for the same tag: replace the files and ensure it is published.
             gh release upload "$GITHUB_REF_NAME" release/* --clobber
+            gh release edit "$GITHUB_REF_NAME" --draft=false "${flags[@]}"
           else
-            gh release create "$GITHUB_REF_NAME" release/* --draft --verify-tag "${pre[@]}" \
+            gh release create "$GITHUB_REF_NAME" release/* --verify-tag "${flags[@]}" \
               --title "Nhako Beam $version" --notes-file notes.md --generate-notes
           fi
-          echo "Draft ready: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases"
+          echo "Published: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/tag/$GITHUB_REF_NAME"
