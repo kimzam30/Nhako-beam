@@ -3,7 +3,7 @@
 // produces. When the window (re)loads, the engine sends one snapshot so the app can redraw.
 import { invoke } from '@tauri-apps/api/core';
 import { listen, type UnlistenFn } from '@tauri-apps/api/event';
-import type { Connection, Engine, EngineEvent, FileItem, LinkShare, PairingCode, RedeemResult, SelfInfo, SentTo, ServerCheck, Snapshot, WhoCanSend } from './types';
+import type { Connection, Engine, EngineEvent, FileItem, LinkShare, PairingCode, RedeemResult, SelfInfo, SentTo, ServerCheck, Snapshot, UpdateInfo, WhoCanSend } from './types';
 
 const EVENT = 'nhako://event';
 const RESYNC = 'nhako://resync';
@@ -235,6 +235,10 @@ export class TauriEngine implements Engine {
 
   setUpdateCheck(on: boolean): Promise<void> {
     return invoke('set_update_check', { on });
+  }
+
+  checkUpdate(): Promise<UpdateInfo | null> {
+    return invoke('check_update');
   }
 
   downloadUpdate(): Promise<void> {

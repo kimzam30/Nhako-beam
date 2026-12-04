@@ -31,8 +31,8 @@ pub const CHECK_EVERY: Duration = Duration::from_secs(24 * 60 * 60);
 pub const RETRY_AFTER: Duration = Duration::from_secs(60 * 60);
 const TIMEOUT: Duration = Duration::from_secs(15);
 const DOWNLOAD_TIMEOUT: Duration = Duration::from_secs(300);
-/// Maximum installer download size (512 MiB) so a corrupt response cannot fill disk.
-const MAX_DOWNLOAD_BYTES: u64 = 512 * 1024 * 1024;
+/// Maximum installer download size (256 MiB) so a corrupt response cannot fill disk or RAM.
+const MAX_DOWNLOAD_BYTES: u64 = 256 * 1024 * 1024;
 /// Built-in minisign public key for official Nhako Beam releases (overrideable via `NHAKO_UPDATE_PUBKEY`).
 pub const DEFAULT_PUBLIC_KEY: &str = "RWT3ePZt9ePU5DmUzVolaWDRhmsySjSRuvSf6c8sXIBzITlySe8QGA9T";
 
@@ -312,8 +312,14 @@ pub async fn download_and_verify(info: &UpdateInfo, dest_dir: &Path, public_key_
             return Err(format!("signature HTTP {}", sig_res.status().as_u16()));
         }
         let sig_text = sig_res.text().await.map_err(|e| e.without_url().to_string())?;
-        let bytes = tokio::fs::read(&part_path).await.map_err(|e| e.to_string())?;
-        verify_minisign(public_key_b64, &bytes, &sig_text)?;
+        let pk_owned = public_key_b64.to_string();
+        let verify_path = part_path.clone();
+        tokio::task::spawn_blocking(move || {
+            let bytes = std::fs::read(&verify_path).map_err(|e| e.to_string())?;
+            verify_minisign(&pk_owned, &bytes, &sig_text)
+        })
+        .await
+        .map_err(|e| e.to_string())??;
         Ok(())
     }
     .await;
@@ -324,6 +330,15 @@ pub async fn download_and_verify(info: &UpdateInfo, dest_dir: &Path, public_key_
     }
 
     tokio::fs::rename(&part_path, &final_path).await.map_err(|e| e.to_string())?;
+    // Clean up older installers left behind from previous update downloads.
+    if let Ok(mut entries) = tokio::fs::read_dir(dest_dir).await {
+        while let Ok(Some(entry)) = entries.next_entry().await {
+            let p = entry.path();
+            if p != final_path && p.is_file() {
+                let _ = tokio::fs::remove_file(&p).await;
+            }
+        }
+    }
     Ok(final_path)
 }
 

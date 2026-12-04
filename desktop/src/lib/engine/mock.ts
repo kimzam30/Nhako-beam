@@ -553,6 +553,11 @@ export class MockEngine implements Engine {
     }
   }
 
+  async checkUpdate(): Promise<UpdateInfo | null> {
+    this.emit({ type: 'update', update: this.update });
+    return this.update;
+  }
+
   async diagnostics(): Promise<string> {
     return [
       'Nhako Beam diagnostics',

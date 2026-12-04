@@ -95,6 +95,8 @@ pub struct NhakoEngine {
     foreground: AtomicBool,
     /// This build gets updates from a store (F-Droid): no update check.
     from_store: AtomicBool,
+    /// Android ABI target key for matching release APK assets (e.g. `android-arm64-v8a`).
+    update_target: Mutex<Option<String>>,
     tablet: AtomicBool,
 }
 
@@ -121,6 +123,7 @@ impl NhakoEngine {
             lifecycle: Mutex::new(()),
             foreground: AtomicBool::new(true),
             from_store: AtomicBool::new(false),
+            update_target: Mutex::new(None),
             tablet: AtomicBool::new(false),
         }))
     }
@@ -272,6 +275,12 @@ impl NhakoEngine {
     /// Call before `start` in builds that get updates from a store: no update check, no setting.
     pub fn set_from_store(&self, on: bool) {
         self.from_store.store(on, Ordering::Relaxed);
+    }
+
+    /// Call before `start` with this device's primary ABI (e.g. `arm64-v8a`) so update checks match
+    /// the right APK asset.
+    pub fn set_update_target(&self, target: String) {
+        *self.update_target.locked() = nhako_core::update::current_target(Some(&target));
     }
 
     /// Check for new versions: `true` or `false`, or `null` in a build that doesn't check.
@@ -487,6 +496,14 @@ impl NhakoEngine {
         Ok(())
     }
 
+    /// Checks GitHub immediately for a newer version for `target` (e.g. `android-arm64-v8a`).
+    /// Returns the JSON `UpdateInfo` if newer, or `None` if already up to date.
+    pub fn check_update(&self, target: Option<String>) -> Result<Option<String>, NhakoError> {
+        let e = self.engine()?;
+        let found = self.rt.block_on(e.check_update(target.as_deref())).map_err(failed)?;
+        found.map(|u| serde_json::to_string(&u).map_err(|err| failed(err.to_string()))).transpose()
+    }
+
     /// Starts downloading and verifying the pending update for `target` (e.g. `android-arm64-v8a`).
     pub fn download_update(&self, target: Option<String>) -> Result<(), NhakoError> {
         self.engine()?.download_update(target).map_err(failed)
@@ -582,6 +599,9 @@ impl NhakoEngine {
         cfg.default_save_dir = Some(self.default_save_dir.clone());
         if self.from_store.load(Ordering::Relaxed) {
             cfg.update_url = None;
+        }
+        if let Some(target) = self.update_target.locked().clone() {
+            cfg.update_target = Some(target);
         }
         let engine = self.rt.block_on(Engine::start(cfg)).map_err(|e| failed(e.to_string()))?;
         self.in_rt(|| engine.set_foreground(self.foreground.load(Ordering::Relaxed)));

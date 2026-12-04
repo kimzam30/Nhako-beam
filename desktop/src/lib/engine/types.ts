@@ -402,6 +402,8 @@ export interface Engine {
   /** Settings > About > Check for new versions. null in builds that get updates from a store. */
   getUpdateCheck(): Promise<boolean | null>;
   setUpdateCheck(on: boolean): Promise<void>;
+  /** Checks GitHub immediately for a newer version, bypassing the daily throttle. */
+  checkUpdate?(): Promise<UpdateInfo | null>;
   /** Starts downloading and verifying the pending update (SHA-256 + minisign). */
   downloadUpdate?(): Promise<void>;
   /** Runs the verified platform installer (Windows NSIS or Linux pkexec apt-get) and restarts. */

@@ -49,12 +49,38 @@ class MainActivity : ComponentActivity() {
             }
             NhakoBeamApp(app, prefs, intro)
         }
-        if (savedInstanceState == null) receiveShared(intent)
+        if (savedInstanceState == null) {
+            handleUpdateResult(intent)
+            receiveShared(intent)
+        }
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        handleUpdateResult(intent)
         receiveShared(intent)
+    }
+
+    /** Handles Android PackageInstaller session callbacks for one-click APK updates. */
+    private fun handleUpdateResult(intent: Intent?) {
+        if (intent?.action != "io.github.kimzam30.nhakobeam.UPDATE_RESULT") return
+        val status = intent.getIntExtra(android.content.pm.PackageInstaller.EXTRA_STATUS, -1)
+        when (status) {
+            android.content.pm.PackageInstaller.STATUS_PENDING_USER_ACTION -> {
+                val confirm = IntentCompat.getParcelableExtra(intent, Intent.EXTRA_INTENT, Intent::class.java)
+                if (confirm != null) {
+                    runCatching { startActivity(confirm) }.onFailure {
+                        nhako.app.toast(it.message ?: "Couldn't open the installer", io.github.kimzam30.nhakobeam.state.ToastTone.Danger)
+                    }
+                }
+            }
+            android.content.pm.PackageInstaller.STATUS_SUCCESS -> Unit
+            android.content.pm.PackageInstaller.STATUS_FAILURE_ABORTED -> Unit
+            else -> {
+                val msg = intent.getStringExtra(android.content.pm.PackageInstaller.EXTRA_STATUS_MESSAGE)
+                nhako.app.toast(msg ?: "Couldn't install the update", io.github.kimzam30.nhakobeam.state.ToastTone.Danger)
+            }
+        }
     }
 
     // On screen or not: the engine checks on your devices less often in the background.

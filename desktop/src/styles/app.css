@@ -44,6 +44,17 @@ button {
   border: 0;
   background: none;
   padding: 0;
+  transition: transform var(--duration-instant) var(--ease-standard), opacity var(--duration-fast) var(--ease-standard);
+}
+
+button:active:not(:disabled) {
+  transform: scale(0.985);
+}
+
+[data-reduced='true'] button,
+[data-reduced='true'] button:active:not(:disabled) {
+  transition: none;
+  transform: none;
 }
 
 :focus-visible {

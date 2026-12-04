@@ -101,6 +101,7 @@ pub fn run() {
             engine::answer_visitor,
             engine::get_update_check,
             engine::set_update_check,
+            engine::check_update,
             engine::download_update,
             engine::install_update,
             engine::pick_save_dir,

@@ -319,12 +319,50 @@
         <div class="field"><span>{t('settings.about.version', { version: app.version || '0.1.0' })}</span></div>
         {#if app.update}
           <div class="sep"></div>
-          <button class="field link update" onclick={() => app.openUpdate()} data-testid="settings-update" in:springIn={{ y: 6 }}>
-            <span>{t('update.available', { version: app.update.version })}</span>
-            <span class="update-go">{t('update.download')}<Icon name="arrow-square-out" size={16} weight="bold" /></span>
-          </button>
+          {#if app.updateState.kind === 'downloading'}
+            {@const pct = app.updateState.totalBytes > 0 ? Math.min(99, Math.round((app.updateState.doneBytes / app.updateState.totalBytes) * 100)) : 0}
+            <div class="field update" data-testid="settings-update">
+              <span>{t('update.downloading', { version: app.update.version, pct })}</span>
+              <span class="muted tabular">{pct}%</span>
+            </div>
+          {:else if app.updateState.kind === 'ready'}
+            <button class="field link update" onclick={() => app.installUpdate()} data-testid="settings-update" in:springIn={{ y: 6 }}>
+              <span>{t('update.ready', { version: app.update.version })}</span>
+              <span class="update-go">{t('update.install')}<Icon name="caret-right" size={16} weight="bold" /></span>
+            </button>
+          {:else if app.updateState.kind === 'failed'}
+            <button class="field link update" onclick={() => app.startUpdate()} data-testid="settings-update" in:springIn={{ y: 6 }}>
+              <span>{t('update.failed')}</span>
+              <span class="update-go">{t('update.retry')}<Icon name="arrow-clockwise" size={16} weight="bold" /></span>
+            </button>
+          {:else}
+            <button class="field link update" onclick={() => app.startUpdate()} data-testid="settings-update" in:springIn={{ y: 6 }}>
+              <span>{t('update.available', { version: app.update.version })}</span>
+              <span class="update-go">{t('update.download')}<Icon name={app.update.assetUrl ? 'download-simple' : 'arrow-square-out'} size={16} weight="bold" /></span>
+            </button>
+          {/if}
         {/if}
         {#if app.updateCheck !== null}
+          <div class="sep"></div>
+          <button
+            class="field link"
+            disabled={app.updateCheckStatus === 'checking'}
+            onclick={() => app.checkUpdateNow()}
+            data-testid="check-update-now"
+          >
+            <span>{t('settings.about.checkNow')}</span>
+            <span class="muted">
+              {#if app.updateCheckStatus === 'checking'}
+                {t('settings.about.checking')}
+              {:else if app.updateCheckStatus === 'upToDate'}
+                {t('settings.about.upToDate')}
+              {:else if app.updateCheckStatus === 'error'}
+                {t('settings.about.checkFailed')}
+              {:else}
+                <Icon name="arrow-clockwise" size={16} />
+              {/if}
+            </span>
+          </button>
           <div class="sep"></div>
           <Toggle
             checked={app.updateCheck}

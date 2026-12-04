@@ -1051,6 +1051,12 @@ pub async fn clear_history(host: State<'_, Host>) -> Result<(), String> {
     Ok(())
 }
 
+/// Checks GitHub immediately for a newer version, bypassing the daily throttle.
+#[tauri::command]
+pub async fn check_update(host: State<'_, Host>) -> Result<Option<nhako_core::UpdateInfo>, String> {
+    host.engine()?.check_update(None).await
+}
+
 /// Starts downloading and verifying the pending update (SHA-256 + minisign).
 #[tauri::command]
 pub async fn download_update(host: State<'_, Host>) -> Result<(), String> {
@@ -1079,6 +1085,12 @@ pub async fn install_update(app: AppHandle, host: State<'_, Host>, path: String)
         if std::env::var_os("FLATPAK_ID").is_some() {
             return Err("Flatpak updates are managed by Flathub.".into());
         }
+        // Capture the executable path before apt-get replaces the binary, because on Linux
+        // `/proc/self/exe` gains a `" (deleted)"` suffix after replacement.
+        let relaunch = std::env::current_exe().ok().map(|p| {
+            let s = p.to_string_lossy();
+            PathBuf::from(s.strip_suffix(" (deleted)").unwrap_or(&s))
+        });
         let deb = wanted.to_string_lossy().into_owned();
         let status = tokio::task::spawn_blocking(move || std::process::Command::new("pkexec").args(["apt-get", "install", "-y", &deb]).status())
             .await
@@ -1087,7 +1099,7 @@ pub async fn install_update(app: AppHandle, host: State<'_, Host>, path: String)
         if !status.success() {
             return Err("The installer was cancelled or failed.".into());
         }
-        if let Ok(exe) = std::env::current_exe() {
+        if let Some(exe) = relaunch {
             let _ = std::process::Command::new(exe).spawn();
         }
         shell::quit_app(app);
