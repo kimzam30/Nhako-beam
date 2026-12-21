@@ -153,17 +153,28 @@
     return t('devices.ready');
   }
 
-  // Drag-to-rearrange with origin re-anchoring & FLIP sibling glide (all devices always remain visible).
+  // Drag-to-rearrange with origin re-anchoring & FLIP sibling glide (all devices always remain visible),
+  // plus touch long-press to open the device sheet (matching DeviceOrb.svelte).
   function onBubblePointerDown(e: PointerEvent, d: Device) {
-    if (e.button !== 0 || orderedDevices.length < 2) return;
+    if (e.button !== 0 && e.pointerType !== 'touch') return;
     const btn = e.currentTarget as HTMLElement;
     const startX = e.clientX;
     const startY = e.clientY;
     let originX = startX;
     let originY = startY;
     let moved = false;
+    let longPressed = false;
     let lastSwapAt = 0;
     let done = false;
+    const canDrag = orderedDevices.length >= 2;
+    const holdTimer =
+      e.pointerType === 'touch'
+        ? setTimeout(() => {
+            if (done || moved) return;
+            longPressed = true;
+            app.sheet = { kind: 'device', deviceId: d.id };
+          }, 520)
+        : null;
     try {
       btn.setPointerCapture(e.pointerId);
     } catch {
@@ -171,8 +182,10 @@
     }
 
     const onMove = (ev: PointerEvent) => {
-      if (done) return;
+      if (done || longPressed) return;
       if (!moved && Math.hypot(ev.clientX - startX, ev.clientY - startY) > 9) {
+        if (holdTimer) clearTimeout(holdTimer);
+        if (!canDrag) return;
         moved = true;
         draggingId = d.id;
       }
@@ -227,15 +240,18 @@
     const finish = () => {
       if (done) return;
       done = true;
+      if (holdTimer) clearTimeout(holdTimer);
       btn.removeEventListener('pointermove', onMove);
       btn.removeEventListener('pointerup', finish);
       btn.removeEventListener('pointercancel', finish);
       btn.removeEventListener('lostpointercapture', finish);
-      if (moved) {
-        draggingId = null;
-        dragTransform = '';
-        triggerJiggle(d.id);
-        // Suppress the trailing click after a drag so rearranging never accidentally opens the file picker.
+      if (moved || longPressed) {
+        if (moved) {
+          draggingId = null;
+          dragTransform = '';
+          triggerJiggle(d.id);
+        }
+        // Suppress the trailing click after a drag or long-press so it never accidentally opens the file picker.
         const eat = (ev: Event) => {
           ev.stopPropagation();
           ev.preventDefault();
@@ -295,7 +311,25 @@
         {#each orderedDevices as d, idx (d.id)}
           {@const canSend = d.reachable || d.wakeable}
           {@const isSelected = selecting && selectedSet.has(d.id)}
-          {@const isDropOver = app.drag?.snappedId === d.id || app.drag?.nearId === d.id}
+          {@const isSnapped = app.drag?.snappedId === d.id}
+          {@const isNear = app.drag?.nearId === d.id}
+          {@const isDropOver = isSnapped || isNear}
+          {@const activeTr = app.visibleTransfers.find(
+            (tr) =>
+              tr.deviceId === d.id &&
+              (tr.status === 'waiting' || tr.status === 'connecting' || tr.status === 'transferring' || tr.status === 'reconnecting' || tr.status === 'paused'),
+          )}
+          {@const orbState = isSnapped
+            ? 'snapped'
+            : isNear
+              ? 'target'
+              : activeTr?.status === 'waiting'
+                ? 'waiting'
+                : activeTr
+                  ? 'busy'
+                  : !canSend
+                    ? 'offline'
+                    : 'idle'}
           {@const isDragging = draggingId === d.id}
           {@const isJiggling = (jiggleMap[d.id] ?? 0) > 0}
           <button
@@ -307,6 +341,8 @@
             class:dragging={isDragging}
             data-bubble-id={d.id}
             data-route={routeTone(d)}
+            data-state={orbState}
+            data-trusted={d.trusted ? 'true' : undefined}
             data-testid="orb-{d.id}"
             aria-disabled={!canSend}
             aria-label="{d.name}, {statusLabel(d)}"

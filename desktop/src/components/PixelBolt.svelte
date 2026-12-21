@@ -14,7 +14,7 @@
 
 <span
   class="pixel-bolt"
-  class:intro
+  class:bolt-intro={intro}
   style:width="{size}px"
   style:height="{size}px"
   role="img"
@@ -75,10 +75,10 @@
     place-items: center;
     flex-shrink: 0;
   }
-  .pixel-bolt.intro {
+  .pixel-bolt.bolt-intro {
     animation: bolt-pop 640ms cubic-bezier(0.34, 1.4, 0.64, 1) both;
   }
-  :global([data-reduced='true']) .pixel-bolt.intro {
+  :global([data-reduced='true']) .pixel-bolt.bolt-intro {
     animation: none;
   }
   @keyframes bolt-pop {

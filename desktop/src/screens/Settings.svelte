@@ -23,7 +23,7 @@
     { id: 'about', label: 'settings.tab.about', icon: 'info' },
   ];
   let activeTab = $state<SettingsTab>('general');
-  let tabEls: (HTMLButtonElement | null)[] = [];
+  let tabEls = $state<(HTMLButtonElement | null)[]>([]);
 
   function onTabKey(e: KeyboardEvent, idx: number) {
     let next = idx;

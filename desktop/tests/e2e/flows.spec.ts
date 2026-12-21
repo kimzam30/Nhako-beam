@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { center, closePanel, drag, haptics, ready, sim, soundsPlayed, throwsSparks } from './helpers';
+import { center, closePanel, drag, haptics, ready, settingsTab, sim, soundsPlayed, throwsSparks } from './helpers';
 
 test.describe('onboarding', () => {
   test('walks through to the radar', async ({ page }, info) => {
@@ -50,7 +50,7 @@ test.describe('sending', () => {
   });
 
   test('a device in the room shows its drawing: its button paints nothing over it', async ({ page }) => {
-    await ready(page);
+    await ready(page, { stage: 'room' });
     const paint = await page.getByTestId('orb-d-studio').evaluate((orb) => {
       const circle = orb.querySelector('.circle')!, ring = orb.querySelector('.snapring')!;
       return { circle: getComputedStyle(circle).backgroundColor, ring: getComputedStyle(ring).fill };
@@ -382,10 +382,12 @@ test.describe('settings', () => {
     await ready(page);
     await page.getByTestId('open-settings').click();
     await expect(page.getByTestId('settings')).toBeVisible();
+    await settingsTab(page, 'appearance');
     await page.getByTestId('theme').getByRole('radio', { name: 'Dark' }).click();
     await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
     await page.getByTestId('motion').getByRole('radio', { name: 'Reduced' }).click();
     await expect(page.locator('html')).toHaveAttribute('data-reduced', 'true');
+    await settingsTab(page, 'devices');
     await page.getByTestId('remove-d-aisyah').click();
     await page.getByTestId('confirm-remove').click();
     await expect(page.getByTestId('trusted-d-aisyah')).toBeHidden();
@@ -400,6 +402,7 @@ test.describe('connection settings', () => {
   async function openConnection(page: import('@playwright/test').Page) {
     await ready(page);
     await page.getByTestId('open-settings').click();
+    await settingsTab(page, 'network');
     await expect(page.getByTestId('connection')).toBeVisible();
     await page.getByTestId('connection').scrollIntoViewIfNeeded();
   }
@@ -456,6 +459,7 @@ test.describe('connection settings', () => {
     // It survives a reload, and shows which relay is in use.
     await page.reload();
     await page.getByTestId('open-settings').click();
+    await settingsTab(page, 'network');
     await expect(page.getByTestId('conn-using')).toHaveText(/Using your relay at 192\.168\.1\.20/);
     await expect(page.getByTestId('conn-relay')).toHaveValue('http://192.168.1.20:3340');
 
@@ -537,7 +541,7 @@ test.describe('discovery and layout', () => {
   });
 
   test('the Devices sheet lists everyone, ticks them in and out of the room, and sends', async ({ page }) => {
-    await ready(page);
+    await ready(page, { stage: 'room' });
     await sim(page, 'disc-many');
     await closePanel(page);
     await page.getByTestId('open-devices').click();
@@ -556,7 +560,7 @@ test.describe('discovery and layout', () => {
 
   test('the panel swipes away and comes back; unpicked devices wait as bubbles on a tall window', async ({ page }) => {
     await page.setViewportSize({ width: 400, height: 860 });
-    await ready(page);
+    await ready(page, { stage: 'room' });
     await sim(page, 'disc-many');
     await closePanel(page);
     const panel = page.getByTestId('home-panel');
@@ -638,6 +642,7 @@ test.describe('phase 8', () => {
   test('open source licenses: searchable, each with its text', async ({ page }) => {
     await ready(page);
     await page.getByTestId('open-settings').click();
+    await settingsTab(page, 'about');
     await page.getByTestId('open-licenses').click();
     await expect(page.getByTestId('licenses')).toBeVisible();
     await page.getByTestId('licenses-search').fill('svelte');
@@ -652,6 +657,7 @@ test.describe('phase 8', () => {
     await context.grantPermissions(['clipboard-read', 'clipboard-write']);
     await ready(page);
     await page.getByTestId('open-settings').click();
+    await settingsTab(page, 'about');
     await page.getByTestId('copy-diagnostics').click();
     await expect(page.getByText('Diagnostics copied')).toBeVisible();
     const text = await page.evaluate(() => navigator.clipboard.readText());
@@ -662,6 +668,7 @@ test.describe('phase 8', () => {
   test('finding nearby devices can be turned off and on', async ({ page }) => {
     await ready(page);
     await page.getByTestId('open-settings').click();
+    await settingsTab(page, 'network');
     const lan = page.getByTestId('lan-discovery');
     await expect(lan).toHaveAttribute('aria-checked', 'true');
     await lan.click();
@@ -671,13 +678,14 @@ test.describe('phase 8', () => {
     await expect(page.getByTestId('orb-d-aisyah')).toBeVisible();
     await expect(page.getByTestId('orb-d-studio')).toBeHidden();
     await page.getByTestId('open-settings').click();
+    await settingsTab(page, 'network');
     await page.getByTestId('lan-discovery').click();
     await page.getByTestId('settings-back').click();
     await expect(page.getByTestId('orb-d-studio')).toBeVisible();
   });
 
   test('the launch intro plays once and lets clicks through', async ({ page }) => {
-    await page.goto('/');
+    await page.goto('/', { waitUntil: 'domcontentloaded' });
     await expect(page.locator('.intro')).toHaveCount(1);
     await expect(page.locator('.intro')).toHaveCount(0, { timeout: 3000 });
   });
@@ -745,6 +753,7 @@ test.describe('found on real devices after phase 8', () => {
     await ready(page);
     await expect.poll(() => page.evaluate(() => (window as any).__nhako.app.devices.some((d: { id: string }) => d.id === 'd-office'))).toBe(true);
     await page.getByTestId('open-settings').click();
+    await settingsTab(page, 'devices');
     await page.getByTestId('remove-d-office').click();
     await page.getByTestId('confirm-remove').click();
     await page.getByTestId('settings-back').click();
@@ -754,10 +763,11 @@ test.describe('found on real devices after phase 8', () => {
 
   test('settings scrolls with the mouse wheel', async ({ page, isMobile }) => {
     test.skip(isMobile, 'the wheel is for the desktop window');
+    await page.setViewportSize({ width: 1280, height: 420 });
     await ready(page);
     await page.getByTestId('open-settings').click();
     await expect(page.getByTestId('settings')).toBeVisible();
-    await page.mouse.move(640, 400);
+    await page.mouse.move(640, 260);
     await page.mouse.wheel(0, 2000);
     await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(0);
   });
@@ -784,22 +794,24 @@ test.describe('sounds', () => {
   test('taps, screens, and Loud, Soft and Off', async ({ page }) => {
     await ready(page);
     await page.getByTestId('open-settings').click();
+    await settingsTab(page, 'appearance');
     await page.getByTestId('theme').getByRole('radio').nth(2).click();
-    await expect.poll(() => soundsPlayed(page)).toEqual(['open', 'tap']);
+    await expect.poll(() => soundsPlayed(page)).toEqual(['open', 'tap', 'tap']);
 
     const level = page.getByTestId('sounds').getByRole('radio');
     await expect(level.nth(1)).toHaveAttribute('aria-checked', 'true'); // Soft by default
     await level.nth(2).click(); // Off: this click is silent, and so is the next
     await page.getByTestId('theme').getByRole('radio').nth(1).click();
     await page.waitForTimeout(100);
-    expect(await soundsPlayed(page)).toEqual(['open', 'tap']);
+    expect(await soundsPlayed(page)).toEqual(['open', 'tap', 'tap']);
 
     await level.nth(0).click(); // Loud
     await page.getByTestId('settings-back').click();
-    await expect.poll(() => soundsPlayed(page)).toEqual(['open', 'tap', 'tap', 'close']);
+    await expect.poll(() => soundsPlayed(page)).toEqual(['open', 'tap', 'tap', 'tap', 'close']);
     // The choice stays after a reload.
     await page.reload();
     await page.getByTestId('open-settings').click();
+    await settingsTab(page, 'appearance');
     await expect(page.getByTestId('sounds').getByRole('radio').nth(0)).toHaveAttribute('aria-checked', 'true');
   });
 
@@ -840,7 +852,7 @@ test.describe('bolt motion (phase 13)', () => {
   });
 
   test('arcs, sparks, the riding bolt and the done check', async ({ page }) => {
-    await ready(page, { speed: 4 });
+    await ready(page, { speed: 4, stage: 'room' });
     // A device turning up gets an arc from you to it (drawn by the 3D stage, which counts them).
     // A tall room is already full of your picks, so there the arcs come from those as they appear.
     const size = page.viewportSize()!;
@@ -1019,7 +1031,7 @@ test.describe('folders, text and trust (phase 14)', () => {
     await expect(page.getByTestId('sheet-paired')).toContainText('Studio PC is one of your devices now', { timeout: 6000 });
     await expect(page.getByTestId('trust-new')).toHaveCount(0);
     await page.getByTestId('paired-continue').click();
-    await expect(orb.locator('.trusted')).toBeVisible();
+    await expect(orb).toHaveAttribute('data-trusted', 'true');
   });
 
   test('trust from Nearby: a no, and a device that is out of date, say so', async ({ page }) => {
@@ -1035,8 +1047,9 @@ test.describe('folders, text and trust (phase 14)', () => {
     await page.getByTestId('trust-reply').getByRole('radio', { name: 'Old' }).click();
     await closePanel(page);
     await page.getByTestId('open-settings').click();
+    await settingsTab(page, 'devices');
     await page.getByTestId('settings-trust-d-studio').click();
-    await expect(page.getByText('Studio PC needs a newer Nhako Beam first.')).toBeVisible();
+    await expect(page.getByText('Studio PC needs a newer Beam first.')).toBeVisible();
   });
 
   test('being asked: the check, Add, and an ask that goes away', async ({ page }) => {
@@ -1121,7 +1134,7 @@ test.describe('folders, text and trust (phase 14)', () => {
   test('a reinstalled device: Keep both keeps the old entry, out of the room while the new one is online', async ({ page }, info) => {
     // The phone-sized room doesn't show the offline laptop to start with.
     test.skip(info.project.name !== 'desktop', 'room with space for it');
-    await ready(page);
+    await ready(page, { stage: 'room' });
     await expect(page.getByTestId('orb-d-office')).toHaveCount(1);
     await sim(page, 'trust-reinstall');
     await closePanel(page);
@@ -1130,6 +1143,7 @@ test.describe('folders, text and trust (phase 14)', () => {
     await page.getByTestId('paired-continue').click();
     await expect(page.getByTestId('orb-d-office')).toHaveCount(0);
     await page.getByTestId('open-settings').click();
+    await settingsTab(page, 'devices');
     await expect(page.getByTestId('remove-d-office')).toBeVisible();
   });
 
@@ -1244,11 +1258,12 @@ test.describe('share via link and updates (phase 15)', () => {
     await ready(page);
     await sim(page, 'update-out');
     await closePanel(page);
-    await expect(page.getByTestId('banner-update')).toContainText('Nhako Beam 0.3.0 is out');
+    await expect(page.getByTestId('banner-update')).toContainText('Beam 0.3.0 is out');
     await page.getByTestId('update-later').click();
     await expect(page.getByTestId('banner-update')).toHaveCount(0);
     await page.getByTestId('open-settings').click();
-    await expect(page.getByTestId('settings-update')).toContainText('Nhako Beam 0.3.0 is out');
+    await settingsTab(page, 'about');
+    await expect(page.getByTestId('settings-update')).toContainText('Beam 0.3.0 is out');
     const toggle = page.getByTestId('update-check');
     await expect(toggle).toHaveAttribute('aria-checked', 'true');
     await toggle.click();

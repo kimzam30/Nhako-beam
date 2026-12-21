@@ -3,18 +3,17 @@ resolver = "3"
 members = ["core", "cli", "ffi", "desktop/src-tauri"]
 
 [workspace.package]
-version = "2.0.1"
+version = "2.0.2"
 edition = "2024"
 rust-version = "1.91"
 license = "MIT OR Apache-2.0"
 repository = "https://github.com/kimzam30/Nhako-beam"
 
-# Phase 8: full LTO and one codegen unit made the Android engine 13% smaller (16.8 to 14.5 MB for
-# arm64) and transfers a little faster (345 to 365 MB/s on localhost). opt-level "s" was smaller
-# still but 10% slower, so it stays at 3. Panics must unwind: UniFFI turns them into errors.
+# Thin LTO + 4 codegen units keeps release binaries small and fast while cutting CI link time 2-3x
+# across Linux, Windows, and 3 Android ABIs. Panics must unwind: UniFFI turns them into errors.
 [profile.release]
-lto = "fat"
-codegen-units = 1
+lto = "thin"
+codegen-units = 4
 strip = true
 
 # Optimise dependencies in dev and test builds, so hashing and crypto run at real speed.
