@@ -371,6 +371,13 @@ export interface Engine {
    *  Always accept. */
   answerTrust(deviceId: string, yes: boolean, replace: boolean): void;
   setAutoAccept(deviceId: string, on: boolean): void;
+  /** Removes a trusted device and broadcasts the revocation across Beam Device Circle. */
+  revokeDevice?(deviceId: string): void;
+  /** Triggers an immediate Beam Device Circle roster sync with reachable trusted devices. */
+  syncCircle?(): void;
+  /** Maximum total bytes auto-accepted without confirmation (0 = unlimited). */
+  getAutoAcceptMaxBytes?(): Promise<number>;
+  setAutoAcceptMaxBytes?(bytes: number): Promise<void>;
   renameSelf(name: string): void;
   getSelf(): Promise<SelfInfo>;
   /** Rejects with a plain-language message if the folder can't be used. */

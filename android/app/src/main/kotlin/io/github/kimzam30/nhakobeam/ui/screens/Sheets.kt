@@ -140,7 +140,7 @@ fun SheetHost(app: AppState) {
                 Row(horizontalArrangement = Arrangement.spacedBy(NhakoSpace.s3)) {
                     NButton(t("common.cancel"), ::close, Modifier.weight(1f), variant = ButtonVariant.Secondary, full = true)
                     NButton(t("settings.trusted.remove"), {
-                        app.engine.setTrusted(sheet.deviceId, false)
+                        app.revokeDevice(sheet.deviceId)
                         app.sheet = null
                     }, Modifier.weight(1f), variant = ButtonVariant.Danger, full = true)
                 }
@@ -166,8 +166,15 @@ fun SheetHost(app: AppState) {
             Row(horizontalArrangement = Arrangement.spacedBy(NhakoSpace.s3)) {
                 NButton(t("common.cancel"), ::close, Modifier.weight(1f), variant = ButtonVariant.Secondary, full = true)
                 NButton(t("open.risky.confirm"), {
-                    if (sheet.past) app.historyEntry(sheet.id)?.let { app.openPast(it, confirmed = true) }
-                    else app.transfers.find { it.id == sheet.id }?.let { app.openReceived(it, confirmed = true) }
+                    if (sheet.past) {
+                        val entry = app.historyEntry(sheet.id)
+                        if (entry != null) app.openPast(entry, confirmed = true)
+                        else app.openReceivedById(sheet.id, share = false, confirmed = true)
+                    } else {
+                        val tr = app.transfers.find { it.id == sheet.id }
+                        if (tr != null) app.openReceived(tr, confirmed = true)
+                        else app.openReceivedById(sheet.id, share = false, confirmed = true)
+                    }
                     app.sheet = null
                 }, Modifier.weight(1f), variant = ButtonVariant.Danger, full = true)
             }
@@ -860,26 +867,28 @@ private fun RiskyOpen(sheet: Sheet.ConfirmOpen) {
 private fun DevicesContent(app: AppState) {
     val c = Nhako.colors
     val view = LocalView.current
+    val isRoom = app.prefs.homeStage == io.github.kimzam30.nhakobeam.state.HomeStage.Room
     val screen = androidx.compose.ui.platform.LocalConfiguration.current
     val width = screen.screenWidthDp.toFloat()
     val height = screen.screenHeightDp.toFloat()
-    val data = io.github.kimzam30.nhakobeam.ui.components.rememberRoomData()
-    val layout = app.roomLayout(data, width, height)
-    val max = io.github.kimzam30.nhakobeam.stage.roomMax(data, width, height)
+    val data = if (isRoom) io.github.kimzam30.nhakobeam.ui.components.rememberRoomData() else null
+    val layout = data?.let { app.roomLayout(it, width, height) }
+    val max = data?.let { io.github.kimzam30.nhakobeam.stage.roomMax(it, width, height) } ?: 0
     val shake = remember { Animatable(0f) }
     val scope = rememberCoroutineScope()
-    if (max > 0) {
+    if (isRoom && layout != null && max > 0) {
         BasicText(t("devices.note", "max" to max), style = NhakoType.footnote.style(c.textSecondary))
         BasicText(t("devices.picked", "n" to layout.room.size, "max" to minOf(max, app.devices.size)), Modifier.graphicsLayer { translationX = shake.value }, style = NhakoType.footnote.style(c.accentText))
     }
     for (d in io.github.kimzam30.nhakobeam.stage.roomOrder(app.devices)) {
         val usable = d.reachable || d.wakeable
-        val inRoom = layout.room.any { it.device.id == d.id }
+        val inRoom = layout?.room?.any { it.device.id == d.id } == true
         Row(verticalAlignment = Alignment.CenterVertically) {
             Row(
                 Modifier.weight(1f).clip(RoundedCornerShape(NhakoRadius.md)).clickable(enabled = usable, role = Role.Button) {
                     app.sheet = null
                     if (app.hasStaged) app.sendTo(d.id) else {
+                        app.pickTargets = emptyList()
                         app.pickTarget = d.id
                         app.platform.pickFiles()
                     }
@@ -895,7 +904,7 @@ private fun DevicesContent(app: AppState) {
                     BasicText(t(if (d.reachable) "devices.ready" else if (d.wakeable) "home.orb.asleep" else "home.orb.offline"), style = NhakoType.footnote.style(c.textSecondary))
                 }
             }
-            if (max > 0) {
+            if (isRoom && data != null && max > 0) {
                 val interaction = remember { MutableInteractionSource() }
                 Box(
                     Modifier.size(48.dp).pressScale(interaction, 0.86f).clickable(interaction, null, role = Role.Checkbox) {

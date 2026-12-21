@@ -17,7 +17,10 @@ import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -47,6 +50,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -75,6 +79,7 @@ import io.github.kimzam30.nhakobeam.model.Connection
 import io.github.kimzam30.nhakobeam.model.ServerCheck
 import io.github.kimzam30.nhakobeam.model.WhoCanSend
 import io.github.kimzam30.nhakobeam.state.AppState
+import io.github.kimzam30.nhakobeam.state.HomeStage
 import io.github.kimzam30.nhakobeam.state.RoomPerson
 import io.github.kimzam30.nhakobeam.state.MotionPref
 import io.github.kimzam30.nhakobeam.state.Prefs
@@ -109,27 +114,70 @@ import io.github.kimzam30.nhakobeam.ui.withTap
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
+private enum class SettingsTab(val labelKey: String, val icon: String) {
+    General("settings.tab.general", "gear-six"),
+    Devices("settings.tab.devices", "devices"),
+    Appearance("settings.tab.appearance", "sparkle"),
+    Network("settings.tab.network", "globe-hemisphere-west"),
+    About("settings.tab.about", "info"),
+}
+
 @Composable
 fun SettingsScreen(app: AppState, prefs: Prefs, scroll: androidx.compose.foundation.ScrollState = rememberScrollState()) {
     val c = Nhako.colors
     BackHandler { app.navigate(Screen.Home) }
     val trusted = app.devices.filter { it.trusted }.sortedBy { it.name }
     val nearbyUntrusted = app.devices.filter { io.github.kimzam30.nhakobeam.state.canTrust(it) }.sortedBy { it.name }
+    var activeTab by rememberSaveable { mutableStateOf(SettingsTab.General) }
+    val scope = rememberCoroutineScope()
+    LaunchedEffect(activeTab) { scroll.scrollTo(0) }
 
     Column(
         Modifier.fillMaxSize().background(c.canvas).windowInsetsPadding(WindowInsets.statusBars).windowInsetsPadding(WindowInsets.ime),
+        horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        // Stays put, so Back is always one tap away.
-        Row(Modifier.padding(horizontal = NhakoSpace.s5).padding(top = NhakoSpace.s3, bottom = NhakoSpace.s3), verticalAlignment = Alignment.CenterVertically) {
+        // Stays put, so Back is always one tap away. Aligned to the same 640.dp column as the cards on tablets.
+        Row(
+            Modifier.widthIn(max = 640.dp).fillMaxWidth().padding(horizontal = NhakoSpace.s5).padding(top = NhakoSpace.s3, bottom = NhakoSpace.s2),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
             NIconButton("caret-left", t("settings.back"), { app.navigate(Screen.Home) }, size = 24.dp, weight = IconWeight.Bold)
             BasicText(t("settings.title"), style = NhakoType.title1.style(c.textPrimary))
+        }
+        // Horizontal section pill tabs keep Settings focused while preserving comfortable card sizing.
+        Row(
+            Modifier
+                .widthIn(max = 640.dp)
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState())
+                .padding(horizontal = NhakoSpace.s5, vertical = NhakoSpace.s2),
+            horizontalArrangement = Arrangement.spacedBy(NhakoSpace.s2),
+        ) {
+            for (tab in SettingsTab.entries) {
+                val active = activeTab == tab
+                Row(
+                    Modifier
+                        .clip(CircleShape)
+                        .background(if (active) c.accent else c.surface)
+                        .border(1.dp, if (active) c.accent else c.separator, CircleShape)
+                        .selectable(selected = active, role = androidx.compose.ui.semantics.Role.Tab, onClick = withTap { activeTab = tab })
+                        .padding(horizontal = 14.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    PhIcon(tab.icon, size = 15.dp, tint = if (active) c.onAccent else c.textSecondary, weight = if (active) IconWeight.Fill else IconWeight.Duotone)
+                    BasicText(t(tab.labelKey), style = NhakoType.footnote.style(if (active) c.onAccent else c.textSecondary).copy(fontWeight = FontWeight.SemiBold))
+                }
+            }
         }
         Column(
             Modifier.weight(1f).fillMaxWidth().verticalScroll(scroll).windowInsetsPadding(WindowInsets.navigationBars)
                 .padding(horizontal = NhakoSpace.s5).padding(top = NhakoSpace.s3, bottom = NhakoSpace.s9),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-        Column(Modifier.widthIn(max = 640.dp), verticalArrangement = Arrangement.spacedBy(NhakoSpace.s7)) {
+        Column(Modifier.widthIn(max = 640.dp).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(NhakoSpace.s7)) {
+            when (activeTab) {
+            SettingsTab.General -> {
             Section(0, t("settings.section.device")) {
                 NCard {
                     Column {
@@ -149,11 +197,41 @@ fun SettingsScreen(app: AppState, prefs: Prefs, scroll: androidx.compose.foundat
             Section(1, t("settings.section.receiving")) {
                 Column(verticalArrangement = Arrangement.spacedBy(NhakoSpace.s4)) {
                     NCard { AlwaysReadySetting(app) }
-                    NCard(padding = androidx.compose.foundation.layout.PaddingValues(NhakoSpace.s5)) { WhoCanSendSetting(app) }
+                    NCard(padding = androidx.compose.foundation.layout.PaddingValues(NhakoSpace.s5)) {
+                        Column(verticalArrangement = Arrangement.spacedBy(NhakoSpace.s5)) {
+                            WhoCanSendSetting(app)
+                            Column(verticalArrangement = Arrangement.spacedBy(NhakoSpace.s3)) {
+                                BasicText(t("settings.receive.autoLimit"), style = NhakoType.body.style(c.textPrimary))
+                                NSegmented(
+                                    listOf(
+                                        SegmentOption(0L, t("settings.receive.autoLimit.unlimited")),
+                                        SegmentOption(50L * 1024L * 1024L, "50 MB"),
+                                        SegmentOption(250L * 1024L * 1024L, "250 MB"),
+                                        SegmentOption(1024L * 1024L * 1024L, "1 GB"),
+                                    ),
+                                    app.autoAcceptMaxBytes,
+                                    { bytes -> scope.launch { app.setAutoAcceptMaxBytes(bytes) } },
+                                )
+                                BasicText(t("settings.receive.autoLimit.hint"), style = NhakoType.footnote.style(c.textSecondary))
+                            }
+                        }
+                    }
                 }
             }
+            }
 
-            Section(2, t("settings.trusted.title")) {
+            SettingsTab.Devices -> {
+            Column(verticalArrangement = Arrangement.spacedBy(NhakoSpace.s3)) {
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = NhakoSpace.s2),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    BasicText(t("settings.trusted.title"), style = NhakoType.footnote.style(c.textSecondary).copy(fontWeight = FontWeight.SemiBold))
+                    if (trusted.isNotEmpty()) {
+                        NButton(t("settings.circle.sync"), { app.syncCircle() }, variant = ButtonVariant.Secondary, size = ButtonSize.Sm, icon = "arrows-clockwise")
+                    }
+                }
                 NCard {
                     Column {
                         if (trusted.isEmpty()) {
@@ -176,7 +254,7 @@ fun SettingsScreen(app: AppState, prefs: Prefs, scroll: androidx.compose.foundat
                 }
                 // Devices here right now that aren't yours yet: trusting one asks the other to agree.
                 if (nearbyUntrusted.isNotEmpty()) {
-                    Spacer(Modifier.height(NhakoSpace.s5))
+                    Spacer(Modifier.height(NhakoSpace.s3))
                     SectionTitle(t("settings.trusted.nearby"))
                     NCard {
                         Column {
@@ -196,11 +274,12 @@ fun SettingsScreen(app: AppState, prefs: Prefs, scroll: androidx.compose.foundat
                     }
                 }
             }
+            }
 
-            Section(3, t("settings.section.connection")) {
+            SettingsTab.Network -> {
+            Section(0, t("settings.section.connection")) {
                 Column(verticalArrangement = Arrangement.spacedBy(NhakoSpace.s4)) {
                     NCard {
-                        val scope = rememberCoroutineScope()
                         // Flips at once; goes back if the engine couldn't restart (transfers running).
                         var lan by remember(app.lanDiscovery) { mutableStateOf(app.lanDiscovery) }
                         NToggle(lan, t("settings.network.lan"), { on ->
@@ -211,16 +290,30 @@ fun SettingsScreen(app: AppState, prefs: Prefs, scroll: androidx.compose.foundat
                     NCard(padding = androidx.compose.foundation.layout.PaddingValues(NhakoSpace.s5)) { ConnectionSettings(app) }
                 }
             }
+            }
 
-            Section(4, t("settings.section.appearance")) {
+            SettingsTab.Appearance -> {
+            Section(0, t("settings.section.appearance")) {
                 NCard(padding = androidx.compose.foundation.layout.PaddingValues(NhakoSpace.s5)) {
                     Column(verticalArrangement = Arrangement.spacedBy(NhakoSpace.s3)) {
-                        BasicText(t("settings.room.title"), style = NhakoType.body.style(c.textPrimary))
+                        BasicText(t("settings.stage.title"), style = NhakoType.body.style(c.textPrimary))
                         NSegmented(
-                            listOf(SegmentOption(RoomPerson.Boy, t("settings.room.boy")), SegmentOption(RoomPerson.Girl, t("settings.room.girl"))),
-                            prefs.roomPerson, { prefs.roomPerson = it },
+                            listOf(
+                                SegmentOption(HomeStage.Simple, t("settings.stage.simple"), "lightning"),
+                                SegmentOption(HomeStage.Room, t("settings.stage.room"), "moon"),
+                            ),
+                            prefs.homeStage, { prefs.homeStage = it },
                         )
-                        BasicText(t("settings.room.note"), style = NhakoType.footnote.style(c.textSecondary))
+                        BasicText(t("settings.stage.hint"), style = NhakoType.footnote.style(c.textSecondary))
+                        if (prefs.homeStage == HomeStage.Room) {
+                            Spacer(Modifier.height(NhakoSpace.s3))
+                            BasicText(t("settings.room.title"), style = NhakoType.body.style(c.textPrimary))
+                            NSegmented(
+                                listOf(SegmentOption(RoomPerson.Boy, t("settings.room.boy")), SegmentOption(RoomPerson.Girl, t("settings.room.girl"))),
+                                prefs.roomPerson, { prefs.roomPerson = it },
+                            )
+                            BasicText(t("settings.room.note"), style = NhakoType.footnote.style(c.textSecondary))
+                        }
                         Spacer(Modifier.height(NhakoSpace.s3))
                         BasicText(t("settings.appearance.theme"), style = NhakoType.body.style(c.textPrimary))
                         NSegmented(
@@ -256,19 +349,21 @@ fun SettingsScreen(app: AppState, prefs: Prefs, scroll: androidx.compose.foundat
                     }
                 }
             }
+            }
 
-            Section(5, t("settings.about.title")) {
+            SettingsTab.About -> {
+            Section(0, t("settings.about.title")) {
                 NCard {
                     Column {
                         Row(Modifier.fillMaxWidth().padding(vertical = NhakoSpace.s4)) {
-                            BasicText(t("settings.about.version", "version" to app.version.ifBlank { "0.1.0" }), style = NhakoType.body.style(c.textPrimary))
+                            BasicText(t("settings.about.version", "version" to app.version.ifBlank { io.github.kimzam30.nhakobeam.BuildConfig.VERSION_NAME }), style = NhakoType.body.style(c.textPrimary))
                         }
                         app.update?.let { u ->
                             Separator()
                             val style = NhakoType.body.style(c.accentText).copy(fontWeight = androidx.compose.ui.text.font.FontWeight(600))
                             when (val us = app.updateState) {
                                 is io.github.kimzam30.nhakobeam.state.AppState.UpdateState.Downloading -> {
-                                    val pct = if (us.totalBytes > 0L) ((us.doneBytes * 100L) / us.totalBytes).coerceIn(0L, 99L).toInt() else 0
+                                    val pct = if (us.totalBytes > 0L) ((us.doneBytes * 100L) / us.totalBytes).coerceIn(0L, 100L).toInt() else 0
                                     Row(Modifier.fillMaxWidth().padding(vertical = NhakoSpace.s4), verticalAlignment = Alignment.CenterVertically) {
                                         BasicText(t("update.downloading", "version" to u.version, "pct" to pct), Modifier.weight(1f), style = style)
                                         BasicText("$pct%", style = NhakoType.body.style(c.textSecondary))
@@ -329,7 +424,6 @@ fun SettingsScreen(app: AppState, prefs: Prefs, scroll: androidx.compose.foundat
                                 }
                             }
                             Separator()
-                            val scope = rememberCoroutineScope()
                             NToggle(on, t("settings.about.updates"), { v ->
                                 app.updateCheck = v
                                 scope.launch { if (!app.setUpdateCheck(v)) app.updateCheck = !v }
@@ -363,6 +457,8 @@ fun SettingsScreen(app: AppState, prefs: Prefs, scroll: androidx.compose.foundat
                         DiagnosticsRow(app)
                     }
                 }
+            }
+            }
             }
         }
         }

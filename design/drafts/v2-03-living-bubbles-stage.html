@@ -1,0 +1,1151 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Beam v2 — Apple Liquid Glass Adaptive Bubbles Draft</title>
+  <style>
+    :root {
+      --page-bg: #050507;
+      --page-ink: #f5f5f7;
+      --page-muted: #86868b;
+      --card-border: rgba(255, 255, 255, 0.09);
+
+      /* Apple Space Black dark palette */
+      --canvas: #09090b;
+      --surface: rgba(28, 28, 30, 0.72);
+      --surface-solid: #1c1c1e;
+      --surface-raised: rgba(44, 44, 46, 0.62);
+      --text-primary: #f5f5f7;
+      --text-secondary: rgba(235, 235, 245, 0.56);
+      --text-tertiary: rgba(235, 235, 245, 0.34);
+      --hairline: rgba(255, 255, 255, 0.10);
+      --accent: #0a84ff;
+      --accent-soft: rgba(10, 132, 255, 0.16);
+      --success: #30d158;
+      --warning: #ff9f0a;
+
+      /* True Apple Liquid Glass bubble tokens */
+      --glass-fill: rgba(255, 255, 255, 0.065);
+      --glass-fill-hover: rgba(255, 255, 255, 0.105);
+      --glass-top-edge: rgba(255, 255, 255, 0.28);
+      --glass-bot-edge: rgba(255, 255, 255, 0.05);
+      --glass-inner: rgba(255, 255, 255, 0.08);
+      --glass-shadow: 0 18px 38px -12px rgba(0, 0, 0, 0.72), 0 4px 12px -2px rgba(0, 0, 0, 0.45);
+      --panel-bg: rgba(22, 22, 24, 0.72);
+      --panel-btn: rgba(255, 255, 255, 0.085);
+      --panel-btn-hover: rgba(255, 255, 255, 0.13);
+      --icon-plane: rgba(255, 255, 255, 0.09);
+    }
+
+    html[data-theme="light"] {
+      --page-bg: #f2f2f7;
+      --page-ink: #1d1d1f;
+      --page-muted: #6e6e73;
+      --card-border: rgba(0, 0, 0, 0.08);
+
+      /* Apple Porcelain light palette */
+      --canvas: #f5f5f7;
+      --surface: rgba(255, 255, 255, 0.78);
+      --surface-solid: #ffffff;
+      --surface-raised: rgba(255, 255, 255, 0.78);
+      --text-primary: #1d1d1f;
+      --text-secondary: rgba(60, 60, 67, 0.62);
+      --text-tertiary: rgba(60, 60, 67, 0.36);
+      --hairline: rgba(0, 0, 0, 0.075);
+      --accent: #007aff;
+      --accent-soft: rgba(0, 122, 255, 0.11);
+      --success: #28cd41;
+      --warning: #ff9500;
+
+      /* Frosted porcelain glass bubble tokens */
+      --glass-fill: rgba(255, 255, 255, 0.76);
+      --glass-fill-hover: rgba(255, 255, 255, 0.94);
+      --glass-top-edge: rgba(255, 255, 255, 1.0);
+      --glass-bot-edge: rgba(0, 0, 0, 0.07);
+      --glass-inner: rgba(255, 255, 255, 0.9);
+      --glass-shadow: 0 14px 32px -10px rgba(0, 0, 0, 0.11), 0 2px 6px -1px rgba(0, 0, 0, 0.06);
+      --panel-bg: rgba(255, 255, 255, 0.76);
+      --panel-btn: rgba(0, 0, 0, 0.05);
+      --panel-btn-hover: rgba(0, 0, 0, 0.085);
+      --icon-plane: rgba(0, 0, 0, 0.05);
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; -webkit-font-smoothing: antialiased; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", Inter, "Segoe UI", sans-serif;
+      background: var(--page-bg);
+      color: var(--page-ink);
+      min-height: 100vh;
+      padding: 24px 20px 64px;
+      transition: background-color 0.3s ease, color 0.3s ease;
+    }
+
+    /* Clean minimal review bar */
+    .toolbar {
+      max-width: 1380px;
+      margin: 0 auto 28px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 14px;
+      padding: 12px 18px;
+      border-radius: 20px;
+      background: var(--surface);
+      backdrop-filter: blur(24px);
+      border: 1px solid var(--card-border);
+    }
+    .toolbar-title {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+    .toolbar-title h1 {
+      font-size: 15px;
+      font-weight: 600;
+      letter-spacing: -0.02em;
+    }
+    .toolbar-title p {
+      font-size: 12px;
+      color: var(--page-muted);
+      margin-top: 1px;
+    }
+    .controls {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 10px;
+    }
+    .seg {
+      display: inline-flex;
+      align-items: center;
+      gap: 2px;
+      padding: 3px;
+      border-radius: 999px;
+      background: rgba(120, 120, 128, 0.16);
+    }
+    .seg-label {
+      font-size: 11px;
+      font-weight: 500;
+      color: var(--page-muted);
+      padding: 0 8px 0 10px;
+    }
+    .seg-btn {
+      border: 0;
+      background: transparent;
+      color: var(--page-muted);
+      font-size: 12px;
+      font-weight: 500;
+      padding: 5px 11px;
+      border-radius: 999px;
+      cursor: pointer;
+      transition: all 0.2s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    .seg-btn:hover { color: var(--page-ink); }
+    .seg-btn.active {
+      background: var(--surface-solid);
+      color: var(--page-ink);
+      box-shadow: 0 1px 4px rgba(0, 0, 0, 0.16);
+    }
+
+    /* Showcase */
+    .showcase {
+      max-width: 1380px;
+      margin: 0 auto;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: flex-start;
+      justify-content: center;
+      gap: 32px;
+    }
+    .device-col {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 12px;
+    }
+    .device-caption {
+      font-size: 12px;
+      font-weight: 500;
+      color: var(--page-muted);
+      letter-spacing: -0.01em;
+    }
+
+    /* Hardware device frames */
+    .frame {
+      position: relative;
+      overflow: hidden;
+      background: var(--canvas);
+      border: 1px solid var(--card-border);
+      box-shadow: 0 32px 72px -18px rgba(0, 0, 0, 0.45);
+      display: flex;
+      flex-direction: column;
+      user-select: none;
+    }
+    .frame.phone {
+      width: 375px;
+      height: 760px;
+      border-radius: 44px;
+    }
+    .frame.tablet {
+      width: 540px;
+      height: 760px;
+      border-radius: 30px;
+    }
+    .frame.desktop {
+      width: 940px;
+      height: 600px;
+      border-radius: 22px;
+    }
+
+    /* Atmospheric distorted liquid-light background canvas (zero hard lines) */
+    canvas.ambient-mesh {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      pointer-events: none;
+      z-index: 0;
+    }
+
+    /* Top chrome — exact Beam structure, Apple typography & glass buttons */
+    .app-top {
+      position: relative;
+      z-index: 2;
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      padding: 22px 22px 6px;
+      gap: 12px;
+    }
+    .status-line {
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      font-size: 22px;
+      font-weight: 650;
+      letter-spacing: -0.03em;
+      color: var(--text-primary);
+    }
+    .status-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: var(--success);
+      flex: none;
+    }
+    .self-name {
+      margin-top: 2px;
+      padding-left: 17px;
+      font-size: 13px;
+      font-weight: 450;
+      color: var(--text-secondary);
+      letter-spacing: -0.01em;
+    }
+    .top-actions {
+      display: flex;
+      gap: 8px;
+      flex: none;
+    }
+    .icon-btn {
+      width: 38px;
+      height: 38px;
+      border-radius: 50%;
+      border: 0.5px solid var(--hairline);
+      background: var(--surface-raised);
+      backdrop-filter: blur(20px) saturate(160%);
+      -webkit-backdrop-filter: blur(20px) saturate(160%);
+      color: var(--text-primary);
+      display: grid;
+      place-items: center;
+      cursor: pointer;
+      transition: transform 0.18s ease, background-color 0.18s ease;
+    }
+    .icon-btn:active { transform: scale(0.92); }
+
+    /* Stage */
+    .stage {
+      position: relative;
+      z-index: 1;
+      flex: 1;
+      min-height: 0;
+      display: flex;
+      flex-direction: column;
+      padding: 6px 22px 12px;
+      overflow-y: auto;
+      scrollbar-width: none;
+    }
+    .stage::-webkit-scrollbar { display: none; }
+
+    .stage-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      min-height: 28px;
+      margin-bottom: 4px;
+    }
+    .stage-left {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .stage-title {
+      font-size: 12px;
+      font-weight: 500;
+      color: var(--text-tertiary);
+      letter-spacing: -0.005em;
+    }
+    .sel-count {
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--accent);
+      background: var(--accent-soft);
+      padding: 2px 9px;
+      border-radius: 999px;
+    }
+    .select-action {
+      border: 0;
+      background: transparent;
+      color: var(--accent);
+      font-size: 13.5px;
+      font-weight: 550;
+      letter-spacing: -0.01em;
+      padding: 4px 6px;
+      border-radius: 8px;
+      cursor: pointer;
+      transition: opacity 0.15s ease;
+    }
+    .select-action:hover { opacity: 0.8; }
+
+    /* Adaptive bubble cluster: margin:auto centers when it fits without clipping top rows when scrolling */
+    .bubble-field {
+      flex: 0 0 auto;
+      margin: auto 0;
+      display: flex;
+      flex-wrap: wrap;
+      align-content: flex-start;
+      justify-content: center;
+      gap: var(--cluster-gap, 24px 20px);
+      padding: 14px 4px 18px;
+    }
+
+    .bubble-item {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: var(--label-gap, 10px);
+      width: var(--item-w, 114px);
+      border: 0;
+      background: transparent;
+      color: var(--text-primary);
+      cursor: grab;
+      touch-action: none;
+      position: relative;
+      transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.25s ease;
+    }
+    .bubble-item:hover:not(.dragging) { transform: scale(1.035); }
+    .bubble-item.dragging {
+      cursor: grabbing;
+      z-index: 30;
+      transition: none;
+    }
+    .bubble-item.dragging .orb {
+      box-shadow:
+        0 26px 52px -12px rgba(0, 0, 0, 0.55),
+        inset 0 1.5px 1px var(--glass-top-edge),
+        inset 0 0 22px var(--glass-inner);
+    }
+    .bubble-item.offline { opacity: 0.38; }
+
+    /* True Apple Liquid Glass Medallion with subtle alive droplet morph */
+    .orb {
+      position: relative;
+      width: var(--orb-size, 90px);
+      height: var(--orb-size, 90px);
+      border-radius: 50%;
+      display: grid;
+      place-items: center;
+      background: var(--glass-fill);
+      backdrop-filter: blur(28px) saturate(180%);
+      -webkit-backdrop-filter: blur(28px) saturate(180%);
+      box-shadow:
+        var(--glass-shadow),
+        inset 0 1px 0.5px var(--glass-top-edge),
+        inset 0 -1px 0.5px var(--glass-bot-edge),
+        inset 0 0 18px var(--glass-inner);
+      color: var(--text-primary);
+      animation: dropletAlive var(--jiggle-dur, 7.2s) ease-in-out var(--jiggle-delay, 0s) infinite;
+      will-change: transform, border-radius;
+      transition:
+        background-color 0.25s ease,
+        box-shadow 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    /* Ultra-subtle organic liquid droplet breathing (barely perceptible, feels alive) */
+    @keyframes dropletAlive {
+      0%, 100% {
+        border-radius: 50% 50% 50% 50% / 50% 50% 50% 50%;
+        transform: scale(1, 1);
+      }
+      25% {
+        border-radius: 51.5% 48.5% 50.8% 49.2% / 49.2% 51.2% 48.8% 50.8%;
+        transform: scale(1.012, 0.99);
+      }
+      50% {
+        border-radius: 49% 51% 48.8% 51.2% / 51% 49% 51.2% 48.8%;
+        transform: scale(0.992, 1.011);
+      }
+      75% {
+        border-radius: 50.8% 49.2% 51.4% 48.6% / 48.8% 50.6% 49.4% 51.2%;
+        transform: scale(1.008, 0.994);
+      }
+    }
+
+    /* Tactile elastic jelly jiggle on tap, grab, or swap settle */
+    .orb.jiggle {
+      animation: jellySettle 0.58s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    @keyframes jellySettle {
+      0%   { transform: scale(1, 1); }
+      20%  { transform: scale(1.09, 0.92); border-radius: 53% 47% 52% 48% / 47% 53% 48% 52%; }
+      45%  { transform: scale(0.95, 1.06); border-radius: 48% 52% 48% 52% / 52% 48% 52% 48%; }
+      70%  { transform: scale(1.03, 0.98); border-radius: 51% 49% 51% 49% / 49% 51% 49% 51%; }
+      88%  { transform: scale(0.99, 1.01); }
+      100% { transform: scale(1, 1); border-radius: 50%; }
+    }
+
+    /* Razor-thin directional specular rim (Apple visionOS glass border) */
+    .orb::before {
+      content: "";
+      position: absolute;
+      inset: 0;
+      border-radius: inherit;
+      padding: 1px;
+      background: linear-gradient(
+        145deg,
+        var(--glass-top-edge) 0%,
+        rgba(255, 255, 255, 0.04) 42%,
+        rgba(255, 255, 255, 0.01) 68%,
+        var(--glass-bot-edge) 100%
+      );
+      -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+      -webkit-mask-composite: xor;
+      mask-composite: exclude;
+      pointer-events: none;
+    }
+
+    /* Subtle tactile tap pulse ring */
+    .orb::after {
+      content: "";
+      position: absolute;
+      inset: -1px;
+      border-radius: inherit;
+      border: 1.5px solid var(--accent);
+      opacity: 0;
+      pointer-events: none;
+    }
+    .orb.pulsing::after {
+      animation: appleRipple 0.6s cubic-bezier(0.16, 1, 0.3, 1);
+    }
+    @keyframes appleRipple {
+      0% { transform: scale(0.98); opacity: 0.7; }
+      100% { transform: scale(1.26); opacity: 0; }
+    }
+
+    .bubble-item:hover:not(.offline) .orb {
+      background: var(--glass-fill-hover);
+    }
+
+    /* Selected state — crisp Apple blue ring, never garish */
+    .bubble-item.selected .orb {
+      background: var(--accent-soft);
+      box-shadow:
+        0 0 0 2px var(--accent),
+        var(--glass-shadow),
+        inset 0 1px 1px rgba(255, 255, 255, 0.32);
+    }
+
+    .orb svg {
+      width: var(--icon-size, 34px);
+      height: var(--icon-size, 34px);
+      position: relative;
+      z-index: 1;
+      transition: transform 0.25s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    .bubble-item:hover:not(.offline) .orb svg {
+      transform: scale(1.04);
+    }
+
+    /* Checkmark badge (only when selected) */
+    .check-badge {
+      position: absolute;
+      right: 1px;
+      bottom: 1px;
+      width: 22px;
+      height: 22px;
+      border-radius: 50%;
+      background: var(--accent);
+      color: #ffffff;
+      border: 2px solid var(--canvas);
+      display: grid;
+      place-items: center;
+      opacity: 0;
+      transform: scale(0.5);
+      transition: all 0.22s cubic-bezier(0.34, 1.56, 0.64, 1);
+      z-index: 2;
+    }
+    .bubble-item.selected .check-badge {
+      opacity: 1;
+      transform: scale(1);
+    }
+
+    /* Clean Apple caption block */
+    .caption {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 2px;
+      max-width: 100%;
+    }
+    .bubble-name {
+      font-size: var(--name-size, 13px);
+      font-weight: 550;
+      letter-spacing: -0.015em;
+      line-height: 1.2;
+      color: var(--text-primary);
+      text-align: center;
+      max-width: 100%;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .bubble-sub {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      font-size: 11px;
+      font-weight: 450;
+      color: var(--text-secondary);
+      letter-spacing: -0.005em;
+    }
+    .mini-dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      flex: none;
+    }
+    .bubble-item[data-route="lan"] .mini-dot { background: var(--success); }
+    .bubble-item[data-route="relay"] .mini-dot { background: var(--accent); }
+    .bubble-item[data-route="wake"] .mini-dot { background: var(--warning); }
+    .bubble-item[data-route="off"] .mini-dot { background: var(--text-tertiary); }
+
+    /* Bottom frosted HomePanel (exact Beam actions, Apple material) */
+    .home-panel {
+      position: relative;
+      z-index: 2;
+      padding: 8px 16px 20px;
+      background: linear-gradient(to top, var(--panel-bg) 80%, transparent 100%);
+      backdrop-filter: blur(24px) saturate(160%);
+      -webkit-backdrop-filter: blur(24px) saturate(160%);
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .frame.desktop .home-panel {
+      max-width: 500px;
+      width: 100%;
+      margin: 0 auto 14px;
+      border-radius: 26px;
+      border: 0.5px solid var(--hairline);
+      background: var(--panel-bg);
+      padding: 10px 16px 16px;
+      box-shadow: 0 16px 40px -12px rgba(0, 0, 0, 0.35);
+    }
+    .handle {
+      width: 38px;
+      height: 4px;
+      border-radius: 99px;
+      background: var(--text-tertiary);
+      margin: 0 auto 4px;
+    }
+    .panel-row1 {
+      display: flex;
+      align-items: center;
+      gap: 9px;
+    }
+    .cta-send {
+      flex: 1;
+      height: 48px;
+      border-radius: 999px;
+      border: 0;
+      background: var(--accent);
+      color: #ffffff;
+      font-size: 15px;
+      font-weight: 600;
+      letter-spacing: -0.015em;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      cursor: pointer;
+      transition: opacity 0.15s ease, transform 0.15s ease;
+    }
+    .cta-send:active { transform: scale(0.98); }
+    .round-btn {
+      width: 46px;
+      height: 46px;
+      border-radius: 50%;
+      border: 0.5px solid var(--hairline);
+      background: var(--panel-btn);
+      color: var(--text-primary);
+      display: grid;
+      place-items: center;
+      cursor: pointer;
+      transition: background-color 0.15s ease, transform 0.15s ease;
+    }
+    .round-btn:hover { background: var(--panel-btn-hover); }
+    .round-btn:active { transform: scale(0.93); }
+    .panel-row2 {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 9px;
+    }
+    .code-btn {
+      height: 44px;
+      border-radius: 999px;
+      border: 0.5px solid var(--hairline);
+      background: var(--panel-btn);
+      color: var(--text-primary);
+      font-size: 14px;
+      font-weight: 550;
+      letter-spacing: -0.01em;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 7px;
+      cursor: pointer;
+      transition: background-color 0.15s ease, transform 0.15s ease;
+    }
+    .code-btn:hover { background: var(--panel-btn-hover); }
+    .code-btn:active { transform: scale(0.98); }
+  </style>
+</head>
+<body>
+  <header class="toolbar">
+    <div class="toolbar-title">
+      <!-- Real pixelated Beam smiling bolt -->
+      <svg width="30" height="30" viewBox="0 0 16 16" shape-rendering="crispEdges">
+        <rect x="0" y="0" width="16" height="16" rx="4" fill="#0a84ff"/>
+        <path d="M8 2h3v2h-1v2h3v2h-2v2h-1v2H8v2H6v-3h1V9H4V7h2V5h1V3h1z" fill="#ffe14d"/>
+        <rect x="6" y="7" width="1" height="1" fill="#101828"/>
+        <rect x="9" y="7" width="1" height="1" fill="#101828"/>
+        <rect x="7" y="9" width="2" height="1" fill="#101828"/>
+      </svg>
+      <div>
+        <h1>Beam v2.0 — Apple Liquid Glass Adaptive Stage</h1>
+        <p>Subtle organic bubble jiggle, drag any bubble to rearrange, quiet atmospheric liquid-light backdrop, adaptive density</p>
+      </div>
+    </div>
+
+    <div class="controls">
+      <div class="seg" id="count-ctrl">
+        <span class="seg-label">Devices</span>
+        <button class="seg-btn" data-count="1">1</button>
+        <button class="seg-btn" data-count="2">2</button>
+        <button class="seg-btn active" data-count="3">3</button>
+        <button class="seg-btn" data-count="5">5</button>
+        <button class="seg-btn" data-count="8">8</button>
+        <button class="seg-btn" data-count="12">12</button>
+      </div>
+      <div class="seg" id="theme-ctrl">
+        <button class="seg-btn active" data-theme="dark">Dark</button>
+        <button class="seg-btn" data-theme="light">Light</button>
+      </div>
+    </div>
+  </header>
+
+  <section class="showcase">
+    <!-- PHONE -->
+    <div class="device-col">
+      <div class="frame phone" data-kind="phone">
+        <canvas class="ambient-mesh"></canvas>
+        <div class="app-top">
+          <div>
+            <div class="status-line"><span class="status-dot"></span><span class="status-text">3 devices ready</span></div>
+            <div class="self-name">Kim Flip</div>
+          </div>
+          <div class="top-actions">
+            <button class="icon-btn" aria-label="Devices"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="13" height="10" rx="2"/><path d="M7 18h5"/><rect x="15" y="10" width="6" height="10" rx="1.5"/></svg></button>
+            <button class="icon-btn" aria-label="History"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l3 2"/></svg></button>
+            <button class="icon-btn" aria-label="Settings"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.08a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.08a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg></button>
+          </div>
+        </div>
+
+        <div class="stage">
+          <div class="stage-bar">
+            <div class="stage-left"><span class="stage-title">Tap a device to send</span><span class="sel-count" hidden></span></div>
+            <button class="select-action">Select</button>
+          </div>
+          <div class="bubble-field"></div>
+        </div>
+
+        <div class="home-panel">
+          <div class="handle"></div>
+          <div class="panel-row1">
+            <button class="cta-send"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M22 2L11 13M22 2l-7 20-4-9-9-4 20-7z"/></svg>Send files</button>
+            <button class="round-btn" aria-label="Folder"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg></button>
+            <button class="round-btn" aria-label="Text"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 17l4-10 4 10M5.5 14h5M15 12.5a2.5 2.5 0 1 1 5 0V17M20 14.5h-2.5a2 2 0 1 0 0 2.5"/></svg></button>
+            <button class="round-btn" aria-label="Clipboard"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="8" y="3" width="8" height="4" rx="1"/><path d="M16 5h2a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h2"/></svg></button>
+          </div>
+          <div class="panel-row2">
+            <button class="code-btn"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><path d="M14 14h3v3h-3zM18 18h3v3h-3z"/></svg>Your code</button>
+            <button class="code-btn"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M4 7V5a1 1 0 0 1 1-1h2M17 4h2a1 1 0 0 1 1 1v2M20 17v2a1 1 0 0 1-1 1h-2M7 20H5a1 1 0 0 1-1-1v-2M7 12h10"/></svg>Scan code</button>
+          </div>
+        </div>
+      </div>
+      <div class="device-caption">Phone · Z Flip5</div>
+    </div>
+
+    <!-- TABLET -->
+    <div class="device-col">
+      <div class="frame tablet" data-kind="tablet">
+        <canvas class="ambient-mesh"></canvas>
+        <div class="app-top">
+          <div>
+            <div class="status-line"><span class="status-dot"></span><span class="status-text">3 devices ready</span></div>
+            <div class="self-name">Kim's S9FE</div>
+          </div>
+          <div class="top-actions">
+            <button class="icon-btn" aria-label="Devices"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="13" height="10" rx="2"/><path d="M7 18h5"/><rect x="15" y="10" width="6" height="10" rx="1.5"/></svg></button>
+            <button class="icon-btn" aria-label="History"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l3 2"/></svg></button>
+            <button class="icon-btn" aria-label="Settings"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.08a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.08a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg></button>
+          </div>
+        </div>
+
+        <div class="stage">
+          <div class="stage-bar">
+            <div class="stage-left"><span class="stage-title">Tap a device to send</span><span class="sel-count" hidden></span></div>
+            <button class="select-action">Select</button>
+          </div>
+          <div class="bubble-field"></div>
+        </div>
+
+        <div class="home-panel">
+          <div class="handle"></div>
+          <div class="panel-row1">
+            <button class="cta-send"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M22 2L11 13M22 2l-7 20-4-9-9-4 20-7z"/></svg>Send files</button>
+            <button class="round-btn" aria-label="Folder"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg></button>
+            <button class="round-btn" aria-label="Text"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 17l4-10 4 10M5.5 14h5M15 12.5a2.5 2.5 0 1 1 5 0V17M20 14.5h-2.5a2 2 0 1 0 0 2.5"/></svg></button>
+            <button class="round-btn" aria-label="Clipboard"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="8" y="3" width="8" height="4" rx="1"/><path d="M16 5h2a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h2"/></svg></button>
+          </div>
+          <div class="panel-row2">
+            <button class="code-btn"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><path d="M14 14h3v3h-3zM18 18h3v3h-3z"/></svg>Your code</button>
+            <button class="code-btn"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M4 7V5a1 1 0 0 1 1-1h2M17 4h2a1 1 0 0 1 1 1v2M20 17v2a1 1 0 0 1-1 1h-2M7 20H5a1 1 0 0 1-1-1v-2M7 12h10"/></svg>Scan code</button>
+          </div>
+        </div>
+      </div>
+      <div class="device-caption">Tablet · Tab S9 FE</div>
+    </div>
+
+    <!-- DESKTOP -->
+    <div class="device-col">
+      <div class="frame desktop" data-kind="desktop">
+        <canvas class="ambient-mesh"></canvas>
+        <div class="app-top">
+          <div>
+            <div class="status-line"><span class="status-dot"></span><span class="status-text">3 devices ready</span></div>
+            <div class="self-name">kimmain</div>
+          </div>
+          <div class="top-actions">
+            <button class="icon-btn" aria-label="Devices"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="13" height="10" rx="2"/><path d="M7 18h5"/><rect x="15" y="10" width="6" height="10" rx="1.5"/></svg></button>
+            <button class="icon-btn" aria-label="History"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l3 2"/></svg></button>
+            <button class="icon-btn" aria-label="Settings"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.08a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.08a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg></button>
+          </div>
+        </div>
+
+        <div class="stage">
+          <div class="stage-bar">
+            <div class="stage-left"><span class="stage-title">Click a device to send, or drop files anywhere</span><span class="sel-count" hidden></span></div>
+            <button class="select-action">Select</button>
+          </div>
+          <div class="bubble-field"></div>
+        </div>
+
+        <div class="home-panel">
+          <div class="handle"></div>
+          <div class="panel-row1">
+            <button class="cta-send"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M22 2L11 13M22 2l-7 20-4-9-9-4 20-7z"/></svg>Choose files</button>
+            <button class="round-btn" aria-label="Folder"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg></button>
+            <button class="round-btn" aria-label="Text"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 17l4-10 4 10M5.5 14h5M15 12.5a2.5 2.5 0 1 1 5 0V17M20 14.5h-2.5a2 2 0 1 0 0 2.5"/></svg></button>
+            <button class="round-btn" aria-label="Clipboard"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="8" y="3" width="8" height="4" rx="1"/><path d="M16 5h2a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h2"/></svg></button>
+          </div>
+          <div class="panel-row2">
+            <button class="code-btn"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><path d="M14 14h3v3h-3zM18 18h3v3h-3z"/></svg>Your code</button>
+            <button class="code-btn"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M7 10h2M11 10h2M15 10h2M8 14h8"/></svg>Enter code</button>
+          </div>
+        </div>
+      </div>
+      <div class="device-caption">Desktop · kimmain</div>
+    </div>
+  </section>
+
+  <script>
+    const ALL_DEVICES = [
+      { id: 's24', name: "Kim's S24+", kind: 'phone', route: 'relay', meta: 'Circle' },
+      { id: 's9fe', name: "Kim's S9FE", kind: 'tablet', route: 'lan', meta: 'Nearby' },
+      { id: 'kimmain', name: 'kimmain', kind: 'desktop', route: 'lan', meta: 'Nearby' },
+      { id: 'kima5', name: 'KIMA5', kind: 'laptop', route: 'lan', meta: 'Nearby' },
+      { id: 'xps', name: 'Linux XPS', kind: 'laptop', route: 'relay', meta: 'Circle' },
+      { id: 'pixel', name: 'Work Phone', kind: 'phone', route: 'wake', meta: 'Asleep' },
+      { id: 'ipad', name: 'Studio Tab', kind: 'tablet', route: 'lan', meta: 'Nearby' },
+      { id: 'mac', name: 'Desk Mini', kind: 'desktop', route: 'relay', meta: 'Circle' },
+      { id: 'guest1', name: "Aisyah's Phone", kind: 'phone', route: 'lan', meta: 'Nearby' },
+      { id: 'guest2', name: 'Dev Laptop', kind: 'laptop', route: 'lan', meta: 'Nearby' },
+      { id: 'backup', name: 'NAS Box', kind: 'desktop', route: 'off', meta: 'Offline' },
+      { id: 'spare', name: 'Spare Flip', kind: 'phone', route: 'wake', meta: 'Asleep' },
+    ];
+
+    // SF-Symbol-inspired crisp hardware glyphs with subtle translucent fill plane
+    const ICONS = {
+      phone: '<svg viewBox="0 0 24 24" fill="none"><rect x="6.5" y="2.75" width="11" height="18.5" rx="2.75" fill="var(--icon-plane)" stroke="currentColor" stroke-width="1.45"/><line x1="10.25" y1="5.25" x2="13.75" y2="5.25" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/><line x1="10.5" y1="18.5" x2="13.5" y2="18.5" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></svg>',
+      tablet: '<svg viewBox="0 0 24 24" fill="none"><rect x="4" y="3.25" width="16" height="17.5" rx="2.5" fill="var(--icon-plane)" stroke="currentColor" stroke-width="1.45"/><circle cx="12" cy="18" r="0.85" fill="currentColor"/></svg>',
+      desktop: '<svg viewBox="0 0 24 24" fill="none"><rect x="2.75" y="4.25" width="18.5" height="12" rx="2" fill="var(--icon-plane)" stroke="currentColor" stroke-width="1.45"/><path d="M8.5 19.75h7M12 16.25v3.5" stroke="currentColor" stroke-width="1.45" stroke-linecap="round"/></svg>',
+      laptop: '<svg viewBox="0 0 24 24" fill="none"><path d="M4.5 6.25A1.75 1.75 0 0 1 6.25 4.5h11.5a1.75 1.75 0 0 1 1.75 1.75v9.5h-15v-9.5Z" fill="var(--icon-plane)" stroke="currentColor" stroke-width="1.45"/><path d="M2.25 18.25h19.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>',
+    };
+
+    let deviceCount = 3;
+
+    // Smooth adaptive sizing: generous Apple-style medallions when few, refined compact discs when many
+    function metricsFor(count, kind) {
+      const phone = kind === 'phone';
+      const tablet = kind === 'tablet';
+      if (count <= 2) {
+        return {
+          orb: phone ? 112 : tablet ? 124 : 126,
+          itemW: phone ? 140 : 156,
+          icon: phone ? 42 : 46,
+          name: 14,
+          gap: phone ? '30px 26px' : '34px 40px',
+        };
+      }
+      if (count <= 4) {
+        return {
+          orb: phone ? 92 : tablet ? 104 : 108,
+          itemW: phone ? 118 : 134,
+          icon: phone ? 35 : 40,
+          name: 13.5,
+          gap: phone ? '26px 22px' : '30px 32px',
+        };
+      }
+      if (count <= 7) {
+        return {
+          orb: phone ? 76 : tablet ? 86 : 90,
+          itemW: phone ? 98 : 112,
+          icon: phone ? 29 : 33,
+          name: 12.5,
+          gap: phone ? '20px 16px' : '24px 24px',
+        };
+      }
+      return {
+        orb: phone ? 62 : tablet ? 72 : 76,
+        itemW: phone ? 80 : 96,
+        icon: phone ? 24 : 28,
+        name: 11.5,
+        gap: phone ? '16px 12px' : '20px 18px',
+      };
+    }
+
+    const frameStates = new WeakMap();
+
+    function triggerJiggle(orb) {
+      if (!orb) return;
+      orb.classList.remove('jiggle');
+      void orb.offsetWidth;
+      orb.classList.add('jiggle');
+      setTimeout(() => orb.classList.remove('jiggle'), 600);
+    }
+
+    function renderFrame(frame, jiggleIds = new Set()) {
+      let st = frameStates.get(frame);
+      if (!st) {
+        st = { selecting: false, selected: new Set(), order: ALL_DEVICES.map(d => d.id) };
+        frameStates.set(frame, st);
+      }
+      const kind = frame.dataset.kind;
+      const activeList = ALL_DEVICES.slice(0, deviceCount);
+      const activePool = new Set(activeList.map(d => d.id));
+      // Guarantee every active device is present exactly once in st.order
+      const seen = new Set();
+      st.order = st.order.filter(id => {
+        if (seen.has(id)) return false;
+        seen.add(id);
+        return true;
+      });
+      for (const d of activeList) {
+        if (!seen.has(d.id)) {
+          st.order.push(d.id);
+          seen.add(d.id);
+        }
+      }
+      const devices = st.order
+        .filter(id => activePool.has(id))
+        .map(id => ALL_DEVICES.find(d => d.id === id))
+        .filter(Boolean);
+      const m = metricsFor(devices.length, kind);
+
+      const readyCount = devices.filter(d => d.route !== 'off').length;
+      frame.querySelector('.status-text').textContent = readyCount === 1 ? '1 device ready' : `${readyCount} devices ready`;
+
+      const selectBtn = frame.querySelector('.select-action');
+      const selCount = frame.querySelector('.sel-count');
+      const stageTitle = frame.querySelector('.stage-title');
+
+      selectBtn.hidden = readyCount < 2;
+      if (readyCount < 2) { st.selecting = false; st.selected.clear(); }
+      selectBtn.textContent = st.selecting ? 'Done' : 'Select';
+
+      if (st.selecting && st.selected.size > 0) {
+        selCount.hidden = false;
+        selCount.textContent = `${st.selected.size} selected`;
+      } else {
+        selCount.hidden = true;
+      }
+      stageTitle.textContent = st.selecting
+        ? 'Select up to 4 devices'
+        : 'Tap to send · Drag to rearrange';
+
+      const field = frame.querySelector('.bubble-field');
+      field.style.setProperty('--cluster-gap', m.gap);
+      field.innerHTML = '';
+
+      devices.forEach((d, idx) => {
+        const btn = document.createElement('button');
+        btn.className = 'bubble-item' + (d.route === 'off' ? ' offline' : '') + (st.selecting && st.selected.has(d.id) ? ' selected' : '');
+        btn.dataset.id = d.id;
+        btn.dataset.route = d.route;
+        btn.style.setProperty('--orb-size', `${m.orb}px`);
+        btn.style.setProperty('--item-w', `${m.itemW}px`);
+        btn.style.setProperty('--icon-size', `${m.icon}px`);
+        btn.style.setProperty('--name-size', `${m.name}px`);
+
+        btn.innerHTML = `
+          <span class="orb" style="--jiggle-dur:${(6.2 + (idx % 4) * 1.1).toFixed(1)}s; --jiggle-delay:${(-idx * 1.3).toFixed(1)}s">
+            ${ICONS[d.kind]}
+            <span class="check-badge"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 13l4 4L19 7"/></svg></span>
+          </span>
+          <span class="caption">
+            <span class="bubble-name">${d.name}</span>
+            <span class="bubble-sub"><span class="mini-dot"></span>${d.meta}</span>
+          </span>
+        `;
+
+        const orb = btn.querySelector('.orb');
+        if (jiggleIds.has(d.id)) triggerJiggle(orb);
+
+        // Pointer drag-to-rearrange + tap-to-send with FLIP sibling animation & zero jump
+        btn.onpointerdown = (e) => {
+          if (e.button && e.button !== 0) return;
+          const startX = e.clientX;
+          const startY = e.clientY;
+          let originX = startX;
+          let originY = startY;
+          let moved = false;
+          let lastSwapAt = 0;
+          let finished = false;
+          try { btn.setPointerCapture(e.pointerId); } catch {}
+
+          const onMove = (ev) => {
+            if (finished) return;
+            if (!moved && Math.hypot(ev.clientX - startX, ev.clientY - startY) > 8) {
+              moved = true;
+              btn.classList.add('dragging');
+            }
+            if (!moved) return;
+
+            const dx = ev.clientX - originX;
+            const dy = ev.clientY - originY;
+            const tilt = Math.max(-0.06, Math.min(0.06, dx * 0.00045));
+            const sx = (1.06 + Math.abs(tilt)).toFixed(3);
+            const sy = (1.06 - Math.abs(tilt) * 0.65).toFixed(3);
+            btn.style.transform = `translate3d(${dx}px, ${dy}px, 0) scale(${sx}, ${sy})`;
+
+            // Check overlap with sibling bubbles using visual pointer coordinates
+            const now = performance.now();
+            if (now - lastSwapAt < 160) return;
+            const children = [...field.querySelectorAll('.bubble-item')];
+            const myDomIdx = children.indexOf(btn);
+            const siblings = children.filter(el => el !== btn);
+            for (const sib of siblings) {
+              const r = sib.getBoundingClientRect();
+              const dist = Math.hypot(ev.clientX - (r.left + r.width / 2), ev.clientY - (r.top + r.height / 2));
+              if (dist < m.orb * 0.58) {
+                const targetId = sib.dataset.id;
+                const sibDomIdx = children.indexOf(sib);
+                const fromIdx = st.order.indexOf(d.id);
+                const toIdx = st.order.indexOf(targetId);
+                if (fromIdx >= 0 && toIdx >= 0 && myDomIdx !== sibDomIdx) {
+                  // Snapshot rects BEFORE DOM reorder for smooth FLIP on every sibling
+                  const beforeMap = new Map(children.map(el => [el, el.getBoundingClientRect()]));
+                  const myBefore = beforeMap.get(btn);
+
+                  st.order.splice(fromIdx, 1);
+                  const insertAt = st.order.indexOf(targetId);
+                  st.order.splice(myDomIdx < sibDomIdx ? insertAt + 1 : insertAt, 0, d.id);
+                  lastSwapAt = now;
+
+                  if (myDomIdx < sibDomIdx) sib.after(btn);
+                  else sib.before(btn);
+
+                  // Re-anchor origin so the dragged bubble stays glued under the pointer with zero jump
+                  const myAfter = btn.getBoundingClientRect();
+                  originX += (myAfter.left - myBefore.left);
+                  originY += (myAfter.top - myBefore.top);
+                  const ndx = ev.clientX - originX;
+                  const ndy = ev.clientY - originY;
+                  btn.style.transform = `translate3d(${ndx}px, ${ndy}px, 0) scale(${sx}, ${sy})`;
+
+                  // Smooth FLIP slide + subtle jiggle on every sibling that shifted
+                  for (const other of siblings) {
+                    const bRect = beforeMap.get(other);
+                    const aRect = other.getBoundingClientRect();
+                    const ox = bRect.left - aRect.left;
+                    const oy = bRect.top - aRect.top;
+                    if (Math.abs(ox) > 0.5 || Math.abs(oy) > 0.5) {
+                      other.style.transition = 'none';
+                      other.style.transform = `translate3d(${ox}px, ${oy}px, 0)`;
+                      void other.offsetWidth;
+                      other.style.transition = 'transform 0.34s cubic-bezier(0.22, 1, 0.36, 1)';
+                      other.style.transform = '';
+                      triggerJiggle(other.querySelector('.orb'));
+                    }
+                  }
+                }
+                break;
+              }
+            }
+          };
+
+          const cleanup = (isCancel = false) => {
+            if (finished) return;
+            finished = true;
+            btn.removeEventListener('pointermove', onMove);
+            btn.removeEventListener('pointerup', onUp);
+            btn.removeEventListener('pointercancel', onCancel);
+            btn.removeEventListener('lostpointercapture', onCancel);
+            btn.classList.remove('dragging');
+            btn.style.transform = '';
+            if (moved) {
+              renderFrame(frame, new Set([d.id]));
+              return;
+            }
+            if (isCancel || d.route === 'off') return;
+            if (st.selecting) {
+              if (st.selected.has(d.id)) st.selected.delete(d.id);
+              else if (st.selected.size < 4) st.selected.add(d.id);
+              renderFrame(frame, new Set([d.id]));
+            } else {
+              triggerJiggle(orb);
+              orb.classList.remove('pulsing');
+              void orb.offsetWidth;
+              orb.classList.add('pulsing');
+            }
+          };
+
+          const onUp = () => cleanup(false);
+          const onCancel = () => cleanup(true);
+
+          btn.addEventListener('pointermove', onMove);
+          btn.addEventListener('pointerup', onUp);
+          btn.addEventListener('pointercancel', onCancel);
+          btn.addEventListener('lostpointercapture', onCancel);
+        };
+
+        field.appendChild(btn);
+      });
+    }
+
+    document.querySelectorAll('.frame').forEach((frame) => {
+      frame.querySelector('.select-action').onclick = () => {
+        const st = frameStates.get(frame);
+        st.selecting = !st.selecting;
+        if (!st.selecting) st.selected.clear();
+        renderFrame(frame);
+      };
+      renderFrame(frame);
+    });
+
+    document.querySelectorAll('#count-ctrl .seg-btn').forEach((btn) => {
+      btn.onclick = () => {
+        deviceCount = Number(btn.dataset.count);
+        document.querySelectorAll('#count-ctrl .seg-btn').forEach(b => b.classList.toggle('active', b === btn));
+        document.querySelectorAll('.frame').forEach(renderFrame);
+      };
+    });
+
+    document.querySelectorAll('#theme-ctrl .seg-btn').forEach((btn) => {
+      btn.onclick = () => {
+        document.documentElement.dataset.theme = btn.dataset.theme;
+        document.querySelectorAll('#theme-ctrl .seg-btn').forEach(b => b.classList.toggle('active', b === btn));
+      };
+    });
+
+    // Ultra-subtle Apple-grade liquid light distortion mesh (zero visible lines, silky organic drift)
+    const meshes = [...document.querySelectorAll('canvas.ambient-mesh')].map((c) => ({
+      c,
+      ctx: c.getContext('2d'),
+      w: 0,
+      h: 0,
+    }));
+
+    function resize() {
+      // Render at half CSS resolution and upscale softly — silky organic blur + <0.5% CPU
+      for (const m of meshes) {
+        const r = m.c.getBoundingClientRect();
+        m.w = Math.max(1, Math.round(r.width * 0.5));
+        m.h = Math.max(1, Math.round(r.height * 0.5));
+        m.c.width = m.w;
+        m.c.height = m.h;
+      }
+    }
+    resize();
+    addEventListener('resize', resize);
+
+    function drawMesh(now) {
+      const t = now * 0.00028;
+      const isLight = document.documentElement.dataset.theme === 'light';
+
+      // Tonal, restrained Apple palette (no garish rainbow neon)
+      const lobes = isLight
+        ? [
+            { r: 0.62, cx: 0.28, cy: 0.34, dx: 0.16, dy: 0.12, sx: 1.0, sy: 0.8, col: 'rgba(10, 132, 255, 0.085)' },
+            { r: 0.58, cx: 0.74, cy: 0.58, dx: 0.14, dy: 0.15, sx: -0.7, sy: 1.1, col: 'rgba(120, 145, 255, 0.075)' },
+            { r: 0.52, cx: 0.48, cy: 0.68, dx: 0.18, dy: 0.10, sx: 0.6, sy: -0.9, col: 'rgba(90, 200, 250, 0.065)' },
+          ]
+        : [
+            { r: 0.64, cx: 0.26, cy: 0.32, dx: 0.16, dy: 0.12, sx: 1.0, sy: 0.8, col: 'rgba(30, 110, 235, 0.13)' },
+            { r: 0.58, cx: 0.76, cy: 0.56, dx: 0.15, dy: 0.14, sx: -0.75, sy: 1.05, col: 'rgba(72, 96, 196, 0.11)' },
+            { r: 0.50, cx: 0.46, cy: 0.70, dx: 0.17, dy: 0.10, sx: 0.55, sy: -0.85, col: 'rgba(42, 152, 210, 0.08)' },
+          ];
+
+      for (const { ctx, w, h } of meshes) {
+        ctx.clearRect(0, 0, w, h);
+        const dim = Math.max(w, h);
+        for (let i = 0; i < lobes.length; i++) {
+          const l = lobes[i];
+          const x = w * (l.cx + Math.sin(t * l.sx + i * 2.1) * l.dx);
+          const y = h * (l.cy + Math.cos(t * l.sy + i * 1.7) * l.dy);
+          const rad = dim * l.r * (1 + 0.08 * Math.sin(t * 1.2 + i));
+          const g = ctx.createRadialGradient(x, y, 0, x, y, rad);
+          g.addColorStop(0, l.col);
+          g.addColorStop(1, 'rgba(0, 0, 0, 0)');
+          ctx.fillStyle = g;
+          ctx.fillRect(0, 0, w, h);
+        }
+      }
+      requestAnimationFrame(drawMesh);
+    }
+    requestAnimationFrame(drawMesh);
+  </script>
+</body>
+</html>

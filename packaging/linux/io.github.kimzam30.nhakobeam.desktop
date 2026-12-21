@@ -1,12 +1,13 @@
 [Desktop Entry]
 Type=Application
-Name=Nhako Beam
+Name=Beam
 GenericName=File Transfer
-Comment=Send files straight between your own devices
-Exec=nhako-beam
+Comment=Beam by Nhako: send files straight between your own devices
+Exec=nhako-beam --send %F
 Icon=io.github.kimzam30.nhakobeam
 Terminal=false
 Categories=Network;FileTransfer;
-Keywords=send;share;transfer;files;airdrop;wifi;phone;
+MimeType=application/octet-stream;inode/directory;
+Keywords=beam;nhako;send;share;transfer;files;airdrop;wifi;phone;
 StartupWMClass=nhako-beam
 SingleMainWindow=true

@@ -175,6 +175,22 @@ export class TauriEngine implements Engine {
     this.fire('set_auto_accept', { deviceId, on });
   }
 
+  revokeDevice(deviceId: string): void {
+    this.fire('revoke_device', { deviceId });
+  }
+
+  syncCircle(): void {
+    this.fire('sync_circle');
+  }
+
+  getAutoAcceptMaxBytes(): Promise<number> {
+    return invoke<number>('get_auto_accept_max_bytes');
+  }
+
+  setAutoAcceptMaxBytes(bytes: number): Promise<void> {
+    return invoke('set_auto_accept_max_bytes', { bytes });
+  }
+
   renameSelf(name: string): void {
     if (!this.started) this.pendingName = name;
     this.fire('rename_self', { name });

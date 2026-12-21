@@ -161,6 +161,36 @@ fn unchanged(f: &SrcFile) -> bool {
         .is_ok_and(|m| m.len() == f.size && m.modified().ok() == f.modified)
 }
 
+/// Reads up to `want` bytes from `file` starting at `offset` WITHOUT mutating the kernel open file
+/// description offset on Unix (`pread`). Essential on Android where `/proc/self/fd/<n>` duplicates
+/// share one cursor across simultaneous multi-device sends. (On Windows `seek_read` updates the
+/// handle offset, which is safe there because Windows opens independent handles per transfer.)
+async fn read_at_pos(file: &Arc<std::fs::File>, offset: u64, mut buf: Vec<u8>, want: usize) -> (Vec<u8>, std::io::Result<usize>) {
+    let f = Arc::clone(file);
+    tokio::task::spawn_blocking(move || {
+        let want = want.min(buf.len());
+        let res = loop {
+            #[cfg(unix)]
+            let r = {
+                use std::os::unix::fs::FileExt;
+                f.read_at(&mut buf[..want], offset)
+            };
+            #[cfg(windows)]
+            let r = {
+                use std::os::windows::fs::FileExt;
+                f.seek_read(&mut buf[..want], offset)
+            };
+            match r {
+                Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+                other => break other,
+            }
+        };
+        (buf, res)
+    })
+    .await
+    .unwrap_or_else(|e| (Vec::new(), Err(std::io::Error::other(e))))
+}
+
 /// A hasher that has seen the first `len` bytes of file `index`: it starts from the nearest mark
 /// at or before `len` (or the start) and reads only what comes after it.
 async fn hash_prefix(file: &mut tokio::fs::File, index: u32, len: u64, marks: &Marks, buf: &mut [u8]) -> std::io::Result<blake3::Hasher> {
@@ -182,6 +212,30 @@ async fn hash_prefix(file: &mut tokio::fs::File, index: u32, len: u64, marks: &M
         left -= n as u64;
     }
     Ok(hasher)
+}
+
+/// Positional version of [`hash_prefix`] using `read_at`/`seek_read` so concurrent multi-device
+/// sends sharing one `/proc/self/fd/<n>` never race on a shared file cursor.
+async fn hash_prefix_at(file: &Arc<std::fs::File>, index: u32, len: u64, marks: &Marks, mut buf: Vec<u8>) -> (Vec<u8>, std::io::Result<blake3::Hasher>) {
+    let (mut hasher, mut pos) = marks
+        .locked()
+        .iter()
+        .filter(|c| c.file == index && c.pos <= len)
+        .max_by_key(|c| c.pos)
+        .map_or_else(|| (blake3::Hasher::new(), 0), |c| (c.hasher.clone(), c.pos));
+    while pos < len {
+        let want = (len - pos).min(buf.len() as u64) as usize;
+        let (b, res) = read_at_pos(file, pos, buf, want).await;
+        buf = b;
+        let n = match res {
+            Ok(0) => return (buf, Err(std::io::ErrorKind::UnexpectedEof.into())),
+            Ok(n) => n,
+            Err(e) => return (buf, Err(e)),
+        };
+        hasher.update(&buf[..n]);
+        pos += n as u64;
+    }
+    (buf, Ok(hasher))
 }
 
 /// Streams every file that still needs it, one after another.
@@ -206,19 +260,20 @@ async fn pump(
         if !unchanged(f) {
             return (PumpEnd::FileChanged, None);
         }
-        let Ok(mut file) = files::open_to_send(&f.path).map(tokio::fs::File::from_std) else {
+        let Ok(file) = files::open_to_send(&f.path).map(Arc::new) else {
             return (PumpEnd::FileChanged, None);
         };
         let mut hasher = match cache.take().filter(|c| c.file == i && c.pos == off) {
             Some(c) => c.hasher,
-            None => match hash_prefix(&mut file, i, off, &marks, &mut buf).await {
-                Ok(h) => h,
-                Err(_) => return (PumpEnd::FileChanged, None),
-            },
+            None => {
+                let (b, res) = hash_prefix_at(&file, i, off, &marks, buf).await;
+                buf = b;
+                match res {
+                    Ok(h) => h,
+                    Err(_) => return (PumpEnd::FileChanged, None),
+                }
+            }
         };
-        if file.seek(SeekFrom::Start(off)).await.is_err() {
-            return (PumpEnd::FileChanged, None);
-        }
         let Ok(mut s) = conn.open_uni().await else { return (PumpEnd::Conn, None) };
         if wire::write_frame(
             &mut s,
@@ -241,7 +296,9 @@ async fn pump(
                 return (PumpEnd::Stopped, Some(HashCache { file: i, pos, hasher }));
             }
             let want = (f.size - pos).min(CHUNK as u64) as usize;
-            let n = match file.read(&mut buf[..want]).await {
+            let (b, res) = read_at_pos(&file, pos, buf, want).await;
+            buf = b;
+            let n = match res {
                 Ok(0) | Err(_) => return (PumpEnd::FileChanged, None),
                 Ok(n) => n,
             };
@@ -626,17 +683,28 @@ async fn accept_files(e: Engine, conn: Connection, id: TransferId, mut files: Ve
     let mut cache: Option<HashCache> = None;
     let marks = e.with_tx(&id, |tx| tx.marks.clone()).unwrap_or_default();
     // Files already checked, with where they ended up.
-    let done: Vec<Option<std::path::PathBuf>> = files.iter().map(|f| f.verified.then(|| f.final_path.clone())).collect();
+    let mut done: Vec<Option<std::path::PathBuf>> = files.iter().map(|f| f.verified.then(|| f.final_path.clone())).collect();
     // Checked files still being written to disk, tracked so cancel aborts them cleanly.
     let finishing = Arc::new(tokio::sync::Semaphore::new(FINISHING_AT_ONCE));
-    let mut finish_tasks: JoinSet<()> = JoinSet::new();
+    let mut finish_tasks: JoinSet<Option<(usize, std::path::PathBuf)>> = JoinSet::new();
     let mut handed_off = vec![false; files.len()];
     loop {
-        while finish_tasks.try_join_next().is_some() {}
+        while let Some(res) = finish_tasks.try_join_next() {
+            if let Ok(Some((idx, path))) = res {
+                done[idx] = Some(path);
+                handed_off[idx] = false;
+            }
+        }
         let Ok(mut s) = conn.accept_uni().await else {
             let _ = ev.send(DataEv::Conn);
             return;
         };
+        while let Some(res) = finish_tasks.try_join_next() {
+            if let Ok(Some((idx, path))) = res {
+                done[idx] = Some(path);
+                handed_off[idx] = false;
+            }
+        }
         let header: DataHeader = match wire::read_frame(&mut s).await {
             Ok(h) => h,
             Err(_) => continue, // a stream reset before its header arrived
@@ -840,10 +908,12 @@ async fn accept_files(e: Engine, conn: Connection, id: TransferId, mut files: Ve
                             all[file as usize].final_path = final_path.clone();
                         }
                     });
-                    let _ = ev.send(DataEv::FileOk(file, final_path));
+                    let _ = ev.send(DataEv::FileOk(file, final_path.clone()));
+                    Some((file as usize, final_path))
                 }
                 Err(err) => {
                     let _ = ev.send(DataEv::Io(io_kind(&err)));
+                    None
                 }
             }
         });
@@ -896,5 +966,31 @@ mod tests {
         assert_eq!(h.finalize(), blake3::hash(&damaged[..2000]));
         let h = hash_prefix(&mut file, 1, resume, &marks, &mut buf).await.unwrap();
         assert_eq!(h.finalize(), blake3::hash(&damaged[..resume as usize]));
+    }
+
+    #[tokio::test]
+    async fn concurrent_positional_reads_on_cloned_fd_never_corrupt() {
+        let dir = crate::store::tests::tempdir("shared_fd");
+        let path = dir.join("shared.bin");
+        let data: Vec<u8> = (0..1024 * 1024u32).map(|i| ((i * 31) % 251) as u8).collect();
+        std::fs::write(&path, &data).unwrap();
+        let expected = blake3::hash(&data);
+
+        let f1 = Arc::new(std::fs::File::open(&path).unwrap());
+        let f2 = Arc::new(f1.try_clone().unwrap());
+        let marks1 = Marks::default();
+        let marks2 = Marks::default();
+        let len = data.len() as u64;
+
+        let t1 = tokio::spawn(async move {
+            let (_, res) = hash_prefix_at(&f1, 0, len, &marks1, vec![0u8; 32 * 1024]).await;
+            res.unwrap().finalize()
+        });
+        let t2 = tokio::spawn(async move {
+            let (_, res) = hash_prefix_at(&f2, 0, len, &marks2, vec![0u8; 17 * 1024]).await;
+            res.unwrap().finalize()
+        });
+        assert_eq!(t1.await.unwrap(), expected);
+        assert_eq!(t2.await.unwrap(), expected);
     }
 }

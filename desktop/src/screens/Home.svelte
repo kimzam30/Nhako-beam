@@ -12,6 +12,7 @@
   import IconButton from '../components/IconButton.svelte';
   import HomePanel from '../components/HomePanel.svelte';
   import Room from '../components/Room.svelte';
+  import SimpleStage from '../components/SimpleStage.svelte';
   import { arrangeRoom } from '../lib/stage/room';
   import { prefs } from '../lib/state/prefs.svelte';
   import TransferCard from '../components/TransferCard.svelte';
@@ -21,7 +22,18 @@
 
   let fileInput: HTMLInputElement | undefined = $state();
   let folderInput: HTMLInputElement | undefined = $state();
-  let pendingTarget: string | null = null;
+  let pendingTargets: string[] | null = null;
+
+  const isSimple = $derived(prefs.homeStage === 'simple');
+  let selectedIds = $state<string[]>([]);
+  let selecting = $state(false);
+
+  $effect(() => {
+    if (!isSimple) {
+      selecting = false;
+      selectedIds = [];
+    }
+  });
 
   const expanded = $derived(app.layout === 'expanded');
   let panelShown = $state(0);
@@ -29,7 +41,7 @@
   // to it (Radar.svelte), so it never pushes the page wider or taller.
   let wrapWidth = $state(0);
   let wrapHeight = $state(0);
-  const layout = $derived(arrangeRoom(app.devices, prefs.roomPicked, wrapWidth, wrapHeight));
+  const layout = $derived(isSimple ? null : arrangeRoom(app.devices, prefs.roomPicked, wrapWidth, wrapHeight));
   let away = $state(0);
   const nothingNearby = $derived(app.discovery !== 'searching' && app.reachable.length === 0);
   const stagedBytes = $derived(app.staged.reduce((n, f) => n + f.size, 0));
@@ -49,26 +61,50 @@
   const transfers = $derived(activityItems(app.visibleTransfers, app.groups));
   const compactTransfers = $derived(transfers.slice(0, 2));
 
+  function sendToTargets(targets: string[]) {
+    const first = targets[0];
+    if (targets.length === 1 && first) app.sendTo(first);
+    else if (targets.length > 1) app.sendToMany(targets);
+    selectedIds = [];
+    selecting = false;
+  }
+
+  function activeTargets(explicit: string | null): string[] | null {
+    if (explicit) return [explicit];
+    if (isSimple && selecting && selectedIds.length > 0) return [...selectedIds];
+    return null;
+  }
+
   async function pickFiles(target: string | null = null) {
+    const targets = activeTargets(target);
     if (app.native) {
       // The native dialog gives real paths; the browser input below doesn't.
       const files = await app.pickFiles();
-      if (target && files.length) app.sendTo(target);
+      if (targets && files.length) sendToTargets(targets);
       return;
     }
-    pendingTarget = target;
+    pendingTargets = targets;
     fileInput?.click();
   }
 
   /** A folder, with everything inside it. The browser prototype uses a folder input. */
   async function pickFolders(target: string | null = null) {
+    const targets = activeTargets(target);
     if (app.native) {
       const files = await app.pickFolders();
-      if (target && files.length) app.sendTo(target);
+      if (targets && files.length) sendToTargets(targets);
       return;
     }
-    pendingTarget = target;
+    pendingTargets = targets;
     folderInput?.click();
+  }
+
+  function onChooseStaged() {
+    if (isSimple && selecting && selectedIds.length > 0) {
+      sendToTargets([...selectedIds]);
+    } else {
+      app.sheet = { kind: 'send' };
+    }
   }
 
   // A device's sheet asked for files or a folder to send it.
@@ -100,8 +136,8 @@
     if (!input.files?.length) return;
     app.stageFromFileList(input.files);
     input.value = '';
-    if (pendingTarget) app.sendTo(pendingTarget);
-    pendingTarget = null;
+    if (pendingTargets) sendToTargets(pendingTargets);
+    pendingTargets = null;
   }
 
   function onPick(deviceId: string) {
@@ -151,12 +187,14 @@
 </script>
 
 <svelte:window onpaste={onPaste} />
-<input bind:this={fileInput} type="file" multiple hidden onchange={onFiles} data-testid="file-input" />
-<input bind:this={folderInput} type="file" webkitdirectory multiple hidden onchange={onFiles} data-testid="folder-input" />
+<input bind:this={fileInput} type="file" multiple hidden onchange={onFiles} oncancel={() => (pendingTargets = null)} data-testid="file-input" />
+<input bind:this={folderInput} type="file" webkitdirectory multiple hidden onchange={onFiles} oncancel={() => (pendingTargets = null)} data-testid="folder-input" />
 
-<div class="home" class:expanded data-testid="home" style:--panel-shown="{panelShown}px">
+<div class="home" class:expanded class:simple={isSimple} data-testid="home" style:--panel-shown="{panelShown}px">
   <main class="main" bind:clientWidth={wrapWidth} bind:clientHeight={wrapHeight}>
-    {#if wrapWidth && wrapHeight}
+    {#if isSimple}
+      <SimpleStage bind:selectedIds bind:selecting onpick={onPick} />
+    {:else if layout && wrapWidth && wrapHeight}
       <Room width={wrapWidth} height={wrapHeight} {layout} onpick={onPick} />
     {/if}
     <div class="over">
@@ -230,6 +268,8 @@
               <button onclick={() => app.installUpdate()} data-testid="update-install">{t('update.install')}</button>
             {/snippet}
           </Banner>
+        {:else if app.updateState.kind === 'installing'}
+          <Banner tone="info" icon="sparkle" text={t('update.installing', { version: app.update.version })} testid="banner-update" />
         {:else if app.updateState.kind === 'failed'}
           <Banner tone="warning" icon="warning-circle" text={t('update.failed')} testid="banner-update">
             {#snippet action()}
@@ -288,7 +328,7 @@
     {#if !app.isAndroid && !staging && !nothingNearby && away > 0.5}
       <p class="drop-hint" data-testid="home-drop-hint"><Icon name="download-simple" size={16} />{t('home.dropHint')}</p>
     {/if}
-    <HomePanel {staging} bubbles={layout.rest} bind:away bind:shown={panelShown} onfiles={() => pickFiles()} onfolder={() => pickFolders()} onpick={onPick}>
+    <HomePanel {staging} bubbles={layout ? layout.rest : []} bind:away bind:shown={panelShown} onfiles={() => pickFiles()} onfolder={() => pickFolders()} onpick={onPick} onchoose={onChooseStaged}>
       {#snippet above()}
         {#if nothingNearby && !app.onLan && app.discovery !== 'offline'}
           <!-- On mobile data: nearby can't work, so say why and offer the way that does. -->
@@ -348,6 +388,24 @@
     height: 100dvh;
     overflow: hidden;
     background: #060a1e;
+  }
+  .home.simple {
+    background: var(--color-canvas);
+  }
+  .home.simple .title {
+    color: var(--color-text-primary);
+    text-shadow: none;
+  }
+  .home.simple .sub {
+    color: var(--color-text-secondary);
+    text-shadow: none;
+  }
+  .home.simple .pct {
+    color: var(--color-accent-text);
+  }
+  .home.simple .drop-hint {
+    color: var(--color-text-secondary);
+    text-shadow: none;
   }
   .main {
     position: absolute;
@@ -529,7 +587,10 @@
     display: grid;
     gap: var(--space-2);
     max-width: 40ch;
-    margin: 0 auto;
+    margin: 0 auto var(--space-2);
+    padding: var(--space-4);
+    border-radius: var(--radius-lg);
+    background: var(--color-surface);
   }
   .empty h2 {
     font-size: var(--type-headline-size);
@@ -546,6 +607,7 @@
   .compact-activity {
     display: grid;
     gap: var(--space-3);
+    margin-bottom: var(--space-2);
   }
   .drop-hint {
     position: absolute;
@@ -562,15 +624,6 @@
     text-shadow: 0 1px 3px #000;
     text-align: center;
     pointer-events: none;
-  }
-  .empty {
-    padding: var(--space-4);
-    border-radius: var(--radius-lg);
-    background: var(--color-surface);
-    margin-bottom: var(--space-2);
-  }
-  .compact-activity {
-    margin-bottom: var(--space-2);
   }
   /* Transfers float on the room's right side; nothing there when there aren't any. */
   .activity {

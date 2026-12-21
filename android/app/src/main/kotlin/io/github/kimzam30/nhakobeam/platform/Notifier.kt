@@ -20,10 +20,12 @@ import io.github.kimzam30.nhakobeam.R
 import io.github.kimzam30.nhakobeam.design.NhakoSound
 import io.github.kimzam30.nhakobeam.model.IncomingRequest
 import io.github.kimzam30.nhakobeam.model.LinkVisitor
+import io.github.kimzam30.nhakobeam.model.Route
 import io.github.kimzam30.nhakobeam.model.Transfer
 import io.github.kimzam30.nhakobeam.model.TransferDirection
 import io.github.kimzam30.nhakobeam.model.TransferStatus
 import io.github.kimzam30.nhakobeam.ui.Copy.t
+import io.github.kimzam30.nhakobeam.ui.formatBytes
 import io.github.kimzam30.nhakobeam.ui.formatEta
 import io.github.kimzam30.nhakobeam.ui.formatSpeed
 import io.github.kimzam30.nhakobeam.ui.isLink
@@ -31,6 +33,8 @@ import io.github.kimzam30.nhakobeam.ui.percent
 import io.github.kimzam30.nhakobeam.ui.singleFolder
 import io.github.kimzam30.nhakobeam.ui.summarizeFiles
 import io.github.kimzam30.nhakobeam.ui.textPreview
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * The app's notifications: file requests (with Accept and Decline), the progress of running
@@ -89,12 +93,17 @@ class Notifier(private val context: Context) {
     /** [preview]: shows the first photo's preview, for one of your devices (a stranger's stays in the app, blurred). */
     fun showRequest(r: IncomingRequest, deviceName: String, preview: Boolean = false) {
         val thumb = if (preview && r.text == null) firstThumb(r) else null
+        val body = when {
+            r.text != null -> textPreview(r.text, 80)
+            r.totalBytes > 0 -> "${formatBytes(r.totalBytes)} · ${t("notify.request.body")}"
+            else -> t("notify.request.body")
+        }
         val n = NotificationCompat.Builder(context, CHANNEL_REQUESTS)
             .also { b -> thumb?.let { b.setLargeIcon(it) } }
             .setSmallIcon(R.drawable.ic_notify)
             .setColor(ACCENT)
             .setContentTitle(t("notify.request.title", "device" to deviceName, "what" to what(r.files, r.text)))
-            .setContentText(r.text?.let { textPreview(it, 80) } ?: t("notify.request.body"))
+            .setContentText(body)
             .setCategory(NotificationCompat.CATEGORY_MESSAGE)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setContentIntent(openApp())
@@ -247,19 +256,42 @@ class Notifier(private val context: Context) {
 
     // ---------- Done ----------
 
+    private fun activityAction(extraKey: String, transferId: String, label: String): NotificationCompat.Action {
+        val intent = Intent(context, MainActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_NEW_TASK)
+            .putExtra(extraKey, transferId)
+        val reqCode = idFor("$extraKey:$transferId", actionSeq)
+        val pi = PendingIntent.getActivity(context, reqCode, intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+        return NotificationCompat.Action.Builder(0, label, pi).build()
+    }
+
     fun showReceived(tr: Transfer, deviceName: String) {
+        val routeLabel = when (tr.route) {
+            Route.Nearby -> t("transfer.route.nearby")
+            Route.Direct -> t("transfer.route.direct")
+            Route.Relayed -> t("transfer.route.relayed")
+        }
+        val meta = listOfNotNull(
+            formatBytes(tr.totalBytes).takeIf { tr.totalBytes > 0 },
+            routeLabel,
+            t("notify.done.body"),
+        ).joinToString(" · ")
         val n = NotificationCompat.Builder(context, CHANNEL_RECEIVED)
             .setSmallIcon(R.drawable.ic_notify)
             .setColor(ACCENT)
             .setContentTitle(t("notify.done.title", "device" to deviceName, "what" to what(tr.files, null)))
-            .setContentText(t("notify.done.body"))
+            .setContentText(meta)
             .setContentIntent(openApp())
             .setAutoCancel(true)
+            .addAction(activityAction(EXTRA_OPEN_TRANSFER, tr.id, t("transfer.done.open")))
+            .addAction(activityAction(EXTRA_SHARE_TRANSFER, tr.id, t("transfer.done.share")))
             .build()
         post(doneId(tr.id), n)
     }
 
     companion object {
+        const val EXTRA_OPEN_TRANSFER = "io.github.kimzam30.nhakobeam.OPEN_TRANSFER"
+        const val EXTRA_SHARE_TRANSFER = "io.github.kimzam30.nhakobeam.SHARE_TRANSFER"
         /** File requests, with the incoming chime (design/sounds/). */
         const val CHANNEL_REQUESTS = "requests.chime"
         /** "Got files", with the done chime. */
@@ -275,9 +307,22 @@ class Notifier(private val context: Context) {
         const val ALWAYS_ID = 3
         private const val ACCENT = 0xFF1A6FE0.toInt()
 
-        fun requestId(id: String) = 1000 + (id.hashCode() and 0xFFFFF)
-        fun doneId(id: String) = 2_000_000 + (id.hashCode() and 0xFFFFF)
-        fun trustId(deviceId: String) = 4_000_000 + (deviceId.hashCode() and 0xFFFFF)
-        fun visitorId(visitorId: String) = 5_000_000 + (visitorId.hashCode() and 0xFFFFF)
+        private val ids = object : LinkedHashMap<String, Int>(64, 0.75f, true) {
+            override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Int>?): Boolean = size > 512
+        }
+        private val requestSeq = AtomicInteger(1_000)
+        private val doneSeq = AtomicInteger(2_000_000)
+        private val trustSeq = AtomicInteger(4_000_000)
+        private val visitorSeq = AtomicInteger(5_000_000)
+        private val actionSeq = AtomicInteger(6_000_000)
+
+        private fun idFor(key: String, seq: AtomicInteger): Int = synchronized(ids) {
+            ids.getOrPut(key) { seq.getAndIncrement() }
+        }
+
+        fun requestId(id: String) = idFor("req:$id", requestSeq)
+        fun doneId(id: String) = idFor("done:$id", doneSeq)
+        fun trustId(deviceId: String) = idFor("trust:$deviceId", trustSeq)
+        fun visitorId(visitorId: String) = idFor("vis:$visitorId", visitorSeq)
     }
 }

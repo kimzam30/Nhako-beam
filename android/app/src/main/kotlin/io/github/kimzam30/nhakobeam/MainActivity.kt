@@ -50,36 +50,26 @@ class MainActivity : ComponentActivity() {
             NhakoBeamApp(app, prefs, intro)
         }
         if (savedInstanceState == null) {
-            handleUpdateResult(intent)
+            handleNotificationAction(intent)
             receiveShared(intent)
         }
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        handleUpdateResult(intent)
+        handleNotificationAction(intent)
         receiveShared(intent)
     }
 
-    /** Handles Android PackageInstaller session callbacks for one-click APK updates. */
-    private fun handleUpdateResult(intent: Intent?) {
-        if (intent?.action != "io.github.kimzam30.nhakobeam.UPDATE_RESULT") return
-        val status = intent.getIntExtra(android.content.pm.PackageInstaller.EXTRA_STATUS, -1)
-        when (status) {
-            android.content.pm.PackageInstaller.STATUS_PENDING_USER_ACTION -> {
-                val confirm = IntentCompat.getParcelableExtra(intent, Intent.EXTRA_INTENT, Intent::class.java)
-                if (confirm != null) {
-                    runCatching { startActivity(confirm) }.onFailure {
-                        nhako.app.toast(it.message ?: "Couldn't open the installer", io.github.kimzam30.nhakobeam.state.ToastTone.Danger)
-                    }
-                }
-            }
-            android.content.pm.PackageInstaller.STATUS_SUCCESS -> Unit
-            android.content.pm.PackageInstaller.STATUS_FAILURE_ABORTED -> Unit
-            else -> {
-                val msg = intent.getStringExtra(android.content.pm.PackageInstaller.EXTRA_STATUS_MESSAGE)
-                nhako.app.toast(msg ?: "Couldn't install the update", io.github.kimzam30.nhakobeam.state.ToastTone.Danger)
-            }
+    private fun handleNotificationAction(intent: Intent?) {
+        val openId = intent?.getStringExtra(io.github.kimzam30.nhakobeam.platform.Notifier.EXTRA_OPEN_TRANSFER)
+        if (openId != null) {
+            nhako.app.openReceivedById(openId, share = false)
+            return
+        }
+        val shareId = intent?.getStringExtra(io.github.kimzam30.nhakobeam.platform.Notifier.EXTRA_SHARE_TRANSFER)
+        if (shareId != null) {
+            nhako.app.openReceivedById(shareId, share = true)
         }
     }
 
@@ -101,6 +91,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onStop() {
         nhako.app.engine.setForeground(false)
+        nhako.app.sleepNow()
         super.onStop()
     }
 

@@ -285,9 +285,35 @@ impl Beacon {
     }
 }
 
+/// True for virtual bridge / container / hypervisor interfaces that shouldn't receive LAN beacons.
+pub(crate) fn is_virtual_bridge(name: &str) -> bool {
+    let lower = name.to_ascii_lowercase();
+    let prefix_match = [
+        "docker",
+        "br-",
+        "veth",
+        "virbr",
+        "vmnet",
+        "vboxnet",
+        "cni",
+        "flannel",
+        "podman",
+        "lxc",
+        "tailscale",
+    ]
+    .iter()
+    .any(|p| lower.starts_with(p));
+    let wg_match = lower == "wg"
+        || lower
+            .strip_prefix("wg")
+            .is_some_and(|rest| rest.starts_with(|c: char| c.is_ascii_digit() || c == '-' || c == '_'));
+    let win_virtual = ["vethernet (wsl", "vethernet (default switch", "hyper-v"].iter().any(|sub| lower.contains(sub));
+    prefix_match || wg_match || win_virtual
+}
+
 /// The IPv4 adapters worth announcing on: up, not loopback, not a point-to-point tunnel (VPNs),
-/// with a private address. Link-local (an adapter with no network) and 100.64/10 (Tailscale and
-/// other overlay VPNs, which carry no broadcast) are left out.
+/// not a container/VM virtual bridge, with a private address. Link-local (an adapter with no
+/// network) and 100.64/10 (Tailscale and other overlay VPNs, which carry no broadcast) are left out.
 pub fn lan_adapters() -> BTreeSet<Adapter> {
     let mut out = BTreeSet::new();
     for i in netdev::get_interfaces() {
@@ -295,6 +321,9 @@ pub fn lan_adapters() -> BTreeSet<Adapter> {
             continue;
         }
         let name = i.friendly_name.clone().unwrap_or_else(|| i.name.clone());
+        if is_virtual_bridge(&i.name) || is_virtual_bridge(&name) {
+            continue;
+        }
         for net in &i.ipv4 {
             let addr = net.addr();
             if !worth_announcing(addr) {
@@ -387,5 +416,27 @@ mod tests {
         assert!(!ok([169, 254, 163, 27]));
         assert!(!ok([127, 0, 0, 1]));
         assert!(!ok([8, 8, 8, 8]));
+    }
+
+    #[test]
+    fn filters_virtual_bridges_without_false_positives() {
+        for virt in [
+            "docker0",
+            "br-1234567890ab",
+            "veth9a8b7c",
+            "virbr0",
+            "vmnet8",
+            "vboxnet0",
+            "tailscale0",
+            "wg0",
+            "wg-mullvad",
+            "vEthernet (WSL (Hyper-V firewall))",
+            "vEthernet (Default Switch)",
+        ] {
+            assert!(is_virtual_bridge(virt), "{virt} should be filtered as virtual bridge");
+        }
+        for real in ["wlan0", "enp0s3", "eth0", "Wi-Fi", "Netgear WGR614", "USB-BR-Ethernet", "NewGuest Wi-Fi"] {
+            assert!(!is_virtual_bridge(real), "{real} must NOT be filtered");
+        }
     }
 }

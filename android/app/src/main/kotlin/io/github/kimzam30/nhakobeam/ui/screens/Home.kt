@@ -70,6 +70,7 @@ import io.github.kimzam30.nhakobeam.model.DiscoveryState
 import io.github.kimzam30.nhakobeam.model.ServerProblem
 import io.github.kimzam30.nhakobeam.platform.LocalNetwork
 import io.github.kimzam30.nhakobeam.state.AppState
+import io.github.kimzam30.nhakobeam.state.HomeStage
 import io.github.kimzam30.nhakobeam.state.HomeStatus
 import io.github.kimzam30.nhakobeam.state.Screen
 import io.github.kimzam30.nhakobeam.state.Sheet
@@ -81,6 +82,7 @@ import io.github.kimzam30.nhakobeam.ui.components.RoomNight
 import io.github.kimzam30.nhakobeam.ui.components.RoomStage
 import io.github.kimzam30.nhakobeam.ui.components.RoomTextShadow
 import io.github.kimzam30.nhakobeam.ui.components.RoundAction
+import io.github.kimzam30.nhakobeam.ui.components.SimpleStage
 import io.github.kimzam30.nhakobeam.ui.components.rememberRoomData
 import io.github.kimzam30.nhakobeam.ui.components.largeText
 import io.github.kimzam30.nhakobeam.ui.components.Bolt
@@ -111,27 +113,85 @@ fun HomeScreen(app: AppState) {
         val d = app.device(deviceId) ?: return
         if (!d.reachable && !d.wakeable) return
         if (app.hasStaged) app.sendTo(deviceId) else {
+            app.pickTargets = emptyList()
             app.pickTarget = deviceId
             app.platform.pickFiles()
         }
     }
 
-    val data = rememberRoomData()
+    val isSimple = app.prefs.homeStage == HomeStage.Simple
+    var selecting by rememberSaveable { mutableStateOf(false) }
+    var selectedIdsList by rememberSaveable { mutableStateOf(listOf<String>()) }
+    val selectedIds = selectedIdsList.toSet()
     var panelOpen by rememberSaveable { mutableStateOf(true) }
     // Files or text waiting for a device: the buttons come back, so the next step is in reach.
     LaunchedEffect(app.hasStaged) { if (app.hasStaged) panelOpen = true }
+    LaunchedEffect(isSimple) {
+        if (!isSimple) {
+            selecting = false
+            selectedIdsList = emptyList()
+        }
+    }
 
-    androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize().background(RoomNight)) {
-        val layout = app.roomLayout(data, maxWidth.value, maxHeight.value)
-        RoomStage(app, layout, data, onPick = ::pick)
+    fun triggerPickFiles() {
+        if (isSimple && selecting && selectedIds.isNotEmpty()) {
+            app.pickTarget = null
+            app.pickTargets = selectedIdsList
+            selectedIdsList = emptyList()
+            selecting = false
+        }
+        app.platform.pickFiles()
+    }
+
+    fun triggerPickFolder() {
+        if (isSimple && selecting && selectedIds.isNotEmpty()) {
+            app.pickTarget = null
+            app.pickTargets = selectedIdsList
+            selectedIdsList = emptyList()
+            selecting = false
+        }
+        app.platform.pickFolder()
+    }
+
+    fun triggerChooseStaged() {
+        if (isSimple && selecting && selectedIds.isNotEmpty()) {
+            val targets = selectedIdsList
+            selectedIdsList = emptyList()
+            selecting = false
+            app.sendToMany(targets)
+        } else {
+            app.sheet = Sheet.Send
+        }
+    }
+
+    androidx.compose.foundation.layout.BoxWithConstraints(
+        Modifier.fillMaxSize().background(if (isSimple) c.canvas else RoomNight),
+    ) {
+        val restDevices = if (isSimple) {
+            SimpleStage(
+                app = app,
+                selecting = selecting,
+                onSelectingChange = { selecting = it },
+                selectedIds = selectedIds,
+                onSelectedIdsChange = { selectedIdsList = it.toList() },
+                onPick = ::pick,
+            )
+            emptyList()
+        } else {
+            val data = rememberRoomData()
+            val layout = app.roomLayout(data, maxWidth.value, maxHeight.value)
+            RoomStage(app, layout, data, onPick = ::pick)
+            layout.rest
+        }
         Column(
             Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.statusBars).padding(start = NhakoSpace.s5, end = NhakoSpace.s4, top = NhakoSpace.s3),
             verticalArrangement = Arrangement.spacedBy(NhakoSpace.s3),
         ) {
             Row(verticalAlignment = Alignment.Top) {
                 Column(Modifier.weight(1f).padding(top = NhakoSpace.s1)) {
-                    StatusHeading(app.homeStatus)
-                    BasicText(app.selfName.ifBlank { t("home.orb.you") }, Modifier.padding(start = 18.dp), style = NhakoType.callout.style(Color(0xFFC9D0DE)).copy(shadow = RoomTextShadow))
+                    StatusHeading(app.homeStatus, overDarkRoom = !isSimple)
+                    val subStyle = if (isSimple) NhakoType.callout.style(c.textSecondary) else NhakoType.callout.style(Color(0xFFC9D0DE)).copy(shadow = RoomTextShadow)
+                    BasicText(app.selfName.ifBlank { t("home.orb.you") }, Modifier.padding(start = 18.dp), style = subStyle)
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(NhakoSpace.s1)) {
                     RoundAction("devices", t("home.devices"), { app.sheet = Sheet.Devices }, size = 42.dp)
@@ -227,7 +287,17 @@ fun HomeScreen(app: AppState) {
             }
 
         }
-        HomePanel(app, layout.rest, panelOpen, { panelOpen = it }, onPick = ::pick, Modifier.align(Alignment.BottomCenter)) {
+        HomePanel(
+            app = app,
+            others = restDevices,
+            open = panelOpen,
+            setOpen = { panelOpen = it },
+            onPick = ::pick,
+            modifier = Modifier.align(Alignment.BottomCenter),
+            onSendFiles = ::triggerPickFiles,
+            onSendFolder = ::triggerPickFolder,
+            onChooseStaged = ::triggerChooseStaged,
+        ) {
             if (nothingNearby && transfers.isEmpty()) {
                 // On mobile data nearby can't work, so say why and offer the way that does.
                 val noLan = !app.onLan && app.discovery != DiscoveryState.Offline
@@ -245,11 +315,9 @@ fun HomeScreen(app: AppState) {
             }
             for (item in transfers) {
                 androidx.compose.runtime.key(item.key) {
-                    AnimatedVisibility(true, enter = scaleIn(NhakoMotion.smooth.spec(), initialScale = NhakoMotion.Scale.enterFrom) + fadeIn()) {
-                        when (item) {
-                            is io.github.kimzam30.nhakobeam.state.ActivityItem.Group -> io.github.kimzam30.nhakobeam.ui.components.GroupCard(app, item.id, item.transfers)
-                            is io.github.kimzam30.nhakobeam.state.ActivityItem.One -> TransferCard(app, item.transfer, onDetails = { app.sheet = Sheet.TransferDetails(item.transfer.id) })
-                        }
+                    when (item) {
+                        is io.github.kimzam30.nhakobeam.state.ActivityItem.Group -> io.github.kimzam30.nhakobeam.ui.components.GroupCard(app, item.id, item.transfers)
+                        is io.github.kimzam30.nhakobeam.state.ActivityItem.One -> TransferCard(app, item.transfer, onDetails = { app.sheet = Sheet.TransferDetails(item.transfer.id) })
                     }
                 }
             }
@@ -288,11 +356,11 @@ private fun LocalNetworkBanner(app: AppState) {
 /** What the app is doing now: a dot, then the line, which rolls up to a new one when it changes.
  *  The percent ticks on its own. The desktop twin is Home.svelte's heading. */
 @Composable
-private fun StatusHeading(status: HomeStatus) {
+private fun StatusHeading(status: HomeStatus, overDarkRoom: Boolean = false) {
     val c = Nhako.colors
     val reduced = Nhako.reducedMotion
-    // It sits on the night room whatever the theme, so it's always light.
-    val style = NhakoType.title2.style(Color.White).copy(shadow = RoomTextShadow)
+    val style = if (overDarkRoom) NhakoType.title2.style(Color.White).copy(shadow = RoomTextShadow) else NhakoType.title2.style(c.textPrimary)
+    val pctColor = if (overDarkRoom) Color(0xFF9ACBFF) else c.accentText
     val line = with(LocalDensity.current) { NhakoType.title2.lineHeight.toDp() }
     Row(Modifier.testTag("home-status"), verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(NhakoSpace.s2)) {
         Box(Modifier.height(line), contentAlignment = Alignment.Center) { StatusDot(status.tone, reduced) }
@@ -310,7 +378,7 @@ private fun StatusHeading(status: HomeStatus) {
         ) { s ->
             BasicText(s.text, style = style, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
-        status.percent?.let { BasicText("$it%", Modifier.clearAndSetSemantics {}, style = style.copy(color = Color(0xFF9ACBFF))) }
+        status.percent?.let { BasicText("$it%", Modifier.clearAndSetSemantics {}, style = style.copy(color = pctColor)) }
     }
 }
 

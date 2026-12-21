@@ -5,10 +5,10 @@
   <img src="docs/brand/logo/png/nhako-beam-logo-horizontal-light.png" alt="Nhako Beam" width="440">
 </picture>
 
-### Send files straight between your own devices.
+### Beam by Nhako: Send files straight between your own devices.
 **No cloud. No size limit. No account.**
 
-[![Version](https://img.shields.io/badge/version-1.0.0-1A6FE0)](#project-status)
+[![Version](https://img.shields.io/badge/version-2.0.0-1A6FE0)](#project-status)
 [![Platforms](https://img.shields.io/badge/platforms-Windows%20%7C%20Linux%20%7C%20Android-1A6FE0)](#install)
 [![License](https://img.shields.io/badge/license-MIT%20or%20Apache--2.0-0B1B33)](#license)
 [![Rust](https://img.shields.io/badge/Rust-1.91%2B-0B1B33?logo=rust)](https://rustup.rs)
@@ -22,10 +22,10 @@
 
 ## Overview
 
-Nhako Beam moves files directly from one of your devices to another: a phone to a laptop, a
-desktop to a tablet. On the same Wi-Fi they find each other by themselves. Across the internet
-they connect directly when they can, and through a relay when they can't. Either way the files
-are encrypted end to end and never stored anywhere in between.
+**Beam** (by Nhako) moves files directly from one of your devices to another: a phone to a laptop, a
+desktop to a tablet. On the same Wi-Fi they find each other automatically. Across different networks,
+your **Device Circle** syncs trusted devices so they connect directly when they can and through an
+end-to-end encrypted relay when they can't. Nothing is ever stored in the cloud.
 
 |  |  |
 |---|---|
@@ -45,12 +45,13 @@ It's an open alternative to apps like Blip.
 
 #### Sending and receiving
 - Drag files onto a device (desktop), pick or share them from any app (Android), or
-  right-click **Send with Nhako Beam** in Explorer or Files.
-- A request card with **Accept** and **Decline**, or files straight in from devices you trust.
-- Notifications with Accept and Decline buttons while the app is in the background.
-- **Send with a code** to a device you haven't paired with.
+  right-click **Send with Beam** in Explorer or Files.
+- **Simultaneous multi-device send**: pick up to 8 devices at once right from the Home stage (`Select`) or the Quick Send sheet.
+- **Cross-network Device Circle**: pair once and your trusted devices sync across your Circle to reach each other over any network.
+- A request card with **Accept** and **Decline**, or auto-accept from trusted devices with a configurable **auto-accept size limit**.
+- Notifications with quick **Accept** / **Decline** and **Open** / **Share** actions while the app is in the background.
+- **Send with a code** to a device you haven't paired with, or **Share via link** to any browser on the same Wi-Fi.
 - Folders (kept in shape), text, links and the clipboard.
-- **Share via link** to any browser on the same Wi-Fi, no app needed.
 
 </td>
 <td width="50%" valign="top">
@@ -59,7 +60,7 @@ It's an open alternative to apps like Blip.
 - Pause, resume, cancel, and retry from the last confirmed byte.
 - Every file is checked with BLAKE3 before it's saved.
 - Full **history** of everything sent and received, with Open and Show in folder.
-- Transfers on Android keep going with the screen off.
+- Transfers on Android keep going with the screen off while holding locks only while transfers run.
 
 </td>
 </tr>
@@ -67,6 +68,7 @@ It's an open alternative to apps like Blip.
 <td valign="top">
 
 #### Desktop (Windows and Linux)
+- **Auto-popup with live preview**: when a file arrives while Beam is in the background, a compact non-focus-stealing popup appears with file/photo/text preview, Accept/Decline, and live progress.
 - Tray icon with a quick view of your devices and transfers.
 - Starts at login (offered during setup), and keeps running in the tray when the window is closed.
 - Explorer and Files integration for sending from the file manager: with the window closed, the
@@ -77,11 +79,10 @@ It's an open alternative to apps like Blip.
 
 #### Android
 - **Always ready to receive**, from the moment the phone starts, with a quiet notification.
-- Share from any app: the Send sheet opens over it, and your trusted devices are in the share
-  sheet itself.
+- **Quick Send**: share files, photos, or text from any app and pick one or multiple devices immediately without leaving your current app.
 - A **Receive** tile in Quick Settings.
-- Shrunk release builds, one APK per phone type (17 MB on arm64).
-- Optional push wake-up, so your other devices can reach the phone while the app is closed
+- Shrunk R8 release builds, one APK per ABI (~21 MB on arm64).
+- Optional RM0 push wake-up (Cloudflare Worker + FCM), so your Circle can reach your phone while closed
   ([wake/README.md](wake/README.md)).
 
 </td>
@@ -90,9 +91,10 @@ It's an open alternative to apps like Blip.
 <td valign="top">
 
 #### Feel
-- Animated everywhere, with a reduced motion mode.
-- Original sounds for every interaction: **Loud**, **Soft** (default) or **Off**.
-- Light and dark themes, and a short launch intro.
+- **Simple** Home stage (default): clean Apple-inspired frosted glass device bubbles with adaptive sizing, subtle organic droplet motion, and drag-to-rearrange.
+- **Lofi Room** Home stage (optional in Settings > Appearance): the cozy animated room with boy/girl toggle.
+- Organized 5-tab Settings (**General**, **Devices & Circle**, **Appearance**, **Network**, **About**).
+- Original sounds for every interaction: **Loud**, **Soft** (default) or **Off**, light and dark themes, reduced motion mode, and a clean star-free pixel bolt icon and instant splash.
 
 </td>
 <td valign="top">
@@ -238,8 +240,7 @@ cd android && ./gradlew testDebugUnitTest
 
 ## Project status
 
-Version **1.0.0**, tested on real devices: Windows 11, Linux on Zorin OS, and Android on a Galaxy
-S24+, Z Flip5 and Tab S9 FE.
+Version **2.0.0** (Beam by Nhako), verified end-to-end on real devices: Windows 11, Linux (Zorin OS / Ubuntu), and Android (Galaxy S24+, Z Flip5, and Tab S9 FE).
 
 | Phase | Done |
 |---|---|
@@ -261,6 +262,7 @@ S24+, Z Flip5 and Tab S9 FE.
 | 20 | Always ready to receive: the phone from the moment it starts, the desktop from login; send from the share sheet or the file manager without opening the app |
 | 21 and 22 | The voxel mascot from the logo's pixels, and a 3D UI on both apps: Home as a 3D stage with your devices, the bolt's mood for every state |
 | 23 | Nightly builds: the newest build of `dev` always on the `latest` pre-release |
+| 24 (v2.0.0) | Beam by Nhako rebrand, star-free pixel bolt icon & instant splash, Simple Liquid Glass adaptive-bubble Home stage with drag-to-rearrange, Cross-network Device Circle, simultaneous multi-device send, 5-tab Settings, Desktop auto-popup preview, Quick Send & notification actions, battery/CPU optimization |
 
 **Next:** more real-device testing (especially across the internet), signed Windows builds, and a
 Play Store release.

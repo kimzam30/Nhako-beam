@@ -445,11 +445,11 @@ class ScreensTest {
 
     @Test fun updateBanner() {
         show { fake.simUpdate("0.3.0") }
-        compose.onNodeWithText("Nhako Beam 0.3.0 is out").assertExists()
+        compose.onNodeWithText("Beam 0.3.0 is out").assertExists()
         shot("36-update-banner")
         compose.runOnIdle { app.hideUpdate() }
         compose.mainClock.advanceTimeBy(600)
-        compose.onNodeWithText("Nhako Beam 0.3.0 is out").assertDoesNotExist()
+        compose.onNodeWithText("Beam 0.3.0 is out").assertDoesNotExist()
         compose.runOnIdle { assertEquals("0.3.0", prefs.updateSeen) }
     }
 }

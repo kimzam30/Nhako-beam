@@ -99,8 +99,14 @@ fun HistoryScreen(app: AppState, now: Long = System.currentTimeMillis()) {
     val order = remember { mutableMapOf<String, Int>() }
     app.history.forEach { order.getOrPut(it.id) { order.size } }
 
-    Column(Modifier.fillMaxSize().background(c.canvas).windowInsetsPadding(WindowInsets.statusBars)) {
-        Row(Modifier.padding(start = NhakoSpace.s3, end = NhakoSpace.s4, top = NhakoSpace.s3), verticalAlignment = Alignment.CenterVertically) {
+    Column(
+        Modifier.fillMaxSize().background(c.canvas).windowInsetsPadding(WindowInsets.statusBars),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Row(
+            Modifier.widthIn(max = 640.dp).fillMaxWidth().padding(start = NhakoSpace.s3, end = NhakoSpace.s4, top = NhakoSpace.s3),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
             NIconButton("caret-left", t("settings.back"), { app.navigate(Screen.Home) }, size = 24.dp, weight = IconWeight.Bold)
             BasicText(t("history.title"), Modifier.weight(1f), style = NhakoType.title1.style(c.textPrimary))
             if (app.history.isNotEmpty()) {

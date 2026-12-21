@@ -224,9 +224,9 @@ class AppState(val engine: Engine, val prefs: Prefs, private val scope: Coroutin
     var moments by mutableStateOf(Moments())
 
     val reachable by derivedStateOf { devices.filter { it.reachable } }
-    /** Radar order: reachable first, trusted first, then by name. */
+    /** Radar order: reachable first, trusted first, then by name (deduplicated against offline twins). */
     val radarDevices by derivedStateOf {
-        devices.sortedWith(compareByDescending<Device> { it.reachable }.thenByDescending { it.trusted }.thenBy { it.name })
+        withoutTwins(devices).sortedWith(compareByDescending<Device> { it.reachable }.thenByDescending { it.trusted }.thenBy { it.name })
     }
     val activeTransfers by derivedStateOf { transfers.filter { it.status.isActive } }
     val visibleTransfers by derivedStateOf { transfers.filter { it.id !in dismissed } }
@@ -260,6 +260,13 @@ class AppState(val engine: Engine, val prefs: Prefs, private val scope: Coroutin
         }
     }
 
+    /** Immediately pauses decorative room/stage animations when the activity stops. */
+    fun sleepNow() {
+        stillJob?.cancel()
+        stillJob = null
+        still = true
+    }
+
     /**
      * News worth seeing wakes the room: a device that appears or comes back, a request, a trust
      * ask, a transfer that starts or changes state. Not the engine's routine checks, which change a
@@ -282,6 +289,7 @@ class AppState(val engine: Engine, val prefs: Prefs, private val scope: Coroutin
             runCatching { connection = engine.getConnection() }
             runCatching { lanDiscovery = engine.getLanDiscovery() }
             runCatching { whoCanSend = engine.getWhoCanSend() }
+            runCatching { autoAcceptMaxBytes = engine.getAutoAcceptMaxBytes() }
             runCatching { updateCheck = engine.getUpdateCheck() }
             loadSelf()
             if (onboarded) startEngine()
@@ -682,11 +690,24 @@ class AppState(val engine: Engine, val prefs: Prefs, private val scope: Coroutin
         }
     }
 
-    /** Launches the Android PackageInstaller prompt for the verified APK. */
+    private var installingUpdate = false
+
+    /** Launches the Android PackageInstaller prompt for the verified APK on an IO thread. */
     fun installUpdate() {
         val ready = updateState as? UpdateState.Ready ?: return
-        platform.installUpdate(ready.path).onFailure { e ->
-            toast(e.message ?: t("update.failed"), ToastTone.Danger)
+        if (installingUpdate) return
+        installingUpdate = true
+        scope.launch {
+            try {
+                val result = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    platform.installUpdate(ready.path)
+                }
+                result.onFailure { e ->
+                    toast(e.message ?: t("update.failed"), ToastTone.Danger)
+                }
+            } finally {
+                installingUpdate = false
+            }
         }
     }
 
@@ -733,11 +754,48 @@ class AppState(val engine: Engine, val prefs: Prefs, private val scope: Coroutin
 
     // ---------- Sending ----------
 
+    /** Maximum bytes auto-accepted without confirmation (0 = unlimited). */
+    var autoAcceptMaxBytes by mutableLongStateOf(0L)
+        private set
+
+    /** Multiple devices queued to receive files/folders once the system picker returns. */
+    var pickTargets: List<String> = emptyList()
+
+    /** Clears any pending single or multi-device picker targets (e.g. when the picker is cancelled). */
+    fun clearPickTargets() {
+        pickTarget = null
+        pickTargets = emptyList()
+    }
+
+    suspend fun setAutoAcceptMaxBytes(bytes: Long): Boolean {
+        val prev = autoAcceptMaxBytes
+        autoAcceptMaxBytes = bytes
+        return try {
+            engine.setAutoAcceptMaxBytes(bytes)
+            true
+        } catch (_: Exception) {
+            autoAcceptMaxBytes = prev
+            toast(t("settings.receive.who.failed"), ToastTone.Danger)
+            false
+        }
+    }
+
+    fun revokeDevice(deviceId: String) {
+        engine.revokeDevice(deviceId)
+    }
+
+    fun syncCircle() {
+        engine.syncCircle()
+        toast(t("settings.circle.synced"), ToastTone.Success)
+    }
+
     /** Files picked in the system picker or shared from another app. */
     fun stageUris(uris: List<String>, openSendSheet: Boolean = false) {
         if (uris.isEmpty()) return
         scope.launch {
             val picked = runCatching { engine.stage(uris) }.getOrElse {
+                pickTarget = null
+                pickTargets = emptyList()
                 toast(it.message ?: t("send.failed"), ToastTone.Danger)
                 return@launch
             }
@@ -745,8 +803,14 @@ class AppState(val engine: Engine, val prefs: Prefs, private val scope: Coroutin
                 toast(if (picked.skipped == 1) t("send.skipped.one") else t("send.skipped.many", "n" to picked.skipped), ToastTone.Warning)
             }
             stage(picked.files)
+            val targets = pickTargets
             val target = pickTarget
+            pickTargets = emptyList()
             pickTarget = null
+            if (targets.isNotEmpty() && picked.files.isNotEmpty()) {
+                sendToMany(targets)
+                return@launch
+            }
             if (target != null && picked.files.isNotEmpty()) {
                 sendTo(target)
                 return@launch
@@ -763,6 +827,7 @@ class AppState(val engine: Engine, val prefs: Prefs, private val scope: Coroutin
         scope.launch {
             val picked = runCatching { engine.stageFolder(treeUri) }.getOrElse {
                 pickTarget = null
+                pickTargets = emptyList()
                 toast(it.message ?: t("send.failed"), ToastTone.Danger)
                 return@launch
             }
@@ -770,9 +835,15 @@ class AppState(val engine: Engine, val prefs: Prefs, private val scope: Coroutin
                 toast(if (picked.skipped == 1) t("send.skipped.one") else t("send.skipped.many", "n" to picked.skipped), ToastTone.Warning)
             }
             stage(picked.files)
+            val targets = pickTargets
             val target = pickTarget
+            pickTargets = emptyList()
             pickTarget = null
-            if (target != null && picked.files.isNotEmpty()) sendTo(target)
+            if (targets.isNotEmpty() && picked.files.isNotEmpty()) {
+                sendToMany(targets)
+            } else if (target != null && picked.files.isNotEmpty()) {
+                sendTo(target)
+            }
         }
     }
 
@@ -882,6 +953,37 @@ class AppState(val engine: Engine, val prefs: Prefs, private val scope: Coroutin
         dismissed = dismissed + id
         engine.forget(id)
         if (sheet == Sheet.TransferDetails(id)) sheet = null
+    }
+
+    /** Opens or shares a received transfer by id (from a completion notification), preserving the runnable-file confirmation check. */
+    fun openReceivedById(transferId: String, share: Boolean = false, confirmed: Boolean = false) {
+        transfers.find { it.id == transferId }?.let { openReceived(it, share = share, confirmed = confirmed); return }
+        history.find { it.id == transferId }?.let { entry ->
+            val only = entry.files.singleOrNull()
+            if (!share && !confirmed && only != null && isRunnable(only.name)) {
+                sheet = Sheet.ConfirmOpen(entry.id, only.name, entry.deviceName, past = true)
+                return
+            }
+            scope.launch {
+                val paths = runCatching { engine.savedFiles(entry.id) }.getOrDefault(emptyList())
+                if (paths.isEmpty()) toast(t("transfer.openFailed"), ToastTone.Danger)
+                else if (share) platform.shareFiles(paths) else platform.openFiles(paths)
+            }
+            return
+        }
+        scope.launch {
+            val paths = runCatching { engine.savedFiles(transferId) }.getOrDefault(emptyList())
+            val onlyName = paths.singleOrNull()?.substringAfterLast('/')
+            if (paths.isEmpty()) {
+                toast(t("transfer.openFailed"), ToastTone.Danger)
+            } else if (!share && !confirmed && onlyName != null && isRunnable(onlyName)) {
+                sheet = Sheet.ConfirmOpen(transferId, onlyName, "another device", past = true)
+            } else if (share) {
+                platform.shareFiles(paths)
+            } else {
+                platform.openFiles(paths)
+            }
+        }
     }
 
     /** Opens or shares what a transfer received. A program or script (opening it runs it) asks first; [confirmed] is the answer. */

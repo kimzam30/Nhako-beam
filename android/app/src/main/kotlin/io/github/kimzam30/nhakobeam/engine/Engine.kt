@@ -64,6 +64,13 @@ interface Engine {
     /** With [replace], a yes also removes the old entry the ask named in `replaces`, keeping its Always accept. */
     fun answerTrust(deviceId: String, yes: Boolean, replace: Boolean)
     fun setAutoAccept(deviceId: String, on: Boolean)
+    /** Removes a trusted device and broadcasts the revocation across Beam Device Circle. */
+    fun revokeDevice(deviceId: String) = setTrusted(deviceId, false)
+    /** Triggers an immediate Beam Device Circle roster sync with reachable trusted devices. */
+    fun syncCircle() {}
+    /** Maximum total bytes auto-accepted without confirmation (0 = unlimited). */
+    suspend fun getAutoAcceptMaxBytes(): Long = 0L
+    suspend fun setAutoAcceptMaxBytes(bytes: Long) {}
     suspend fun renameSelf(name: String)
     suspend fun getSelf(): SelfInfo
 

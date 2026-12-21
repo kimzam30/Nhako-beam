@@ -84,6 +84,8 @@ pub struct HelloExt {
     /// With an `Offer`: small previews of a few photos or videos (1.1). Builds without them show
     /// the files' icons.
     pub thumbs: Option<Vec<Thumb>>,
+    /// Between trusted devices: Beam Device Circle P2P roster sync (v2.0). Older builds skip it.
+    pub circle: Option<crate::circle::CircleSync>,
 }
 
 /// Previews in one offer, at most.
@@ -163,6 +165,7 @@ mod record {
     pub const TEXT: u16 = 2;
     pub const TRUST: u16 = 3;
     pub const THUMBS: u16 = 4;
+    pub const CIRCLE: u16 = 5;
 }
 
 impl HelloExt {
@@ -192,6 +195,12 @@ impl HelloExt {
                 body: postcard::to_stdvec(t)?,
             });
         }
+        if let Some(c) = &self.circle {
+            out.push(Record {
+                kind: record::CIRCLE,
+                body: postcard::to_stdvec(c)?,
+            });
+        }
         Ok(out)
     }
 
@@ -219,6 +228,7 @@ impl HelloExt {
                 record::TEXT => ext.text = postcard::from_bytes(&r.body).ok(),
                 record::TRUST => ext.trust = postcard::from_bytes(&r.body).ok(),
                 record::THUMBS => ext.thumbs = postcard::from_bytes(&r.body).ok(),
+                record::CIRCLE => ext.circle = postcard::from_bytes(&r.body).ok(),
                 _ => {}
             }
         }
@@ -480,6 +490,11 @@ mod tests {
                 h: 120,
                 jpeg: vec![0xFF, 0xD8, 0xFF, 0xE0, 0, 0xFF, 0xD9],
             }]),
+            circle: Some(
+                crate::circle::CircleState::new_random(iroh::SecretKey::generate().public(), &hello.info, None, 1000)
+                    .to_sync()
+                    .unwrap(),
+            ),
         };
         let bytes = encode_hello(&hello, &ext).unwrap();
         assert_eq!(decode_hello::<ClientHello>(&bytes).unwrap(), (hello.clone(), ext.clone()));

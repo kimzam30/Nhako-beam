@@ -239,8 +239,15 @@ impl Engine {
             return true;
         }
         let now = Instant::now();
+        let window = Duration::from_secs(60);
+        st.trust_ask_times.retain(|_, list| {
+            list.retain(|t| now.duration_since(*t) < window);
+            !list.is_empty()
+        });
+        if !st.trust_ask_times.contains_key(peer) && st.trust_ask_times.len() >= 256 {
+            return true;
+        }
         let times = st.trust_ask_times.entry(*peer).or_default();
-        times.retain(|t| now.duration_since(*t) < Duration::from_secs(60));
         times.push(now);
         times.len() > ASKS_PER_MINUTE
     }

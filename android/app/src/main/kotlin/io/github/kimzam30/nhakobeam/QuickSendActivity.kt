@@ -1,5 +1,6 @@
 package io.github.kimzam30.nhakobeam
 
+import android.content.ClipData
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
@@ -7,27 +8,39 @@ import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.IntentCompat
 import androidx.core.content.pm.ShortcutManagerCompat
 import androidx.lifecycle.lifecycleScope
 import io.github.kimzam30.nhakobeam.design.NhakoMotion
+import io.github.kimzam30.nhakobeam.design.NhakoSpace
+import io.github.kimzam30.nhakobeam.design.NhakoType
 import io.github.kimzam30.nhakobeam.state.Sheet
 import io.github.kimzam30.nhakobeam.ui.Copy.t
 import io.github.kimzam30.nhakobeam.ui.LocalSound
 import io.github.kimzam30.nhakobeam.ui.components.ToastHost
 import io.github.kimzam30.nhakobeam.ui.screens.SheetHost
+import io.github.kimzam30.nhakobeam.ui.theme.Nhako
 import io.github.kimzam30.nhakobeam.ui.theme.NhakoTheme
+import io.github.kimzam30.nhakobeam.ui.theme.style
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -45,6 +58,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 class QuickSendActivity : ComponentActivity() {
     private val nhako get() = application as NhakoApplication
     private var leaving = false
+    private var preparing by mutableStateOf(true)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
@@ -55,11 +69,28 @@ class QuickSendActivity : ComponentActivity() {
         val target = intent.getStringExtra(ShortcutManagerCompat.EXTRA_SHORTCUT_ID)
         // Nothing shared: a device picked from the app icon's long-press menu opens the app.
         if (savedInstanceState == null && !share(target)) return if (target != null) handOff() else finish()
+        if (savedInstanceState != null) {
+            preparing = false
+            if (!app.hasStaged && app.sheet == null && app.sending == 0) return finish()
+        }
         setContent {
             NhakoTheme(nhako.prefs.theme, nhako.prefs.motion) {
                 CompositionLocalProvider(LocalSound provides app.sound) {
+                    val c = Nhako.colors
                     Box(Modifier.fillMaxSize()) {
                         SheetHost(app)
+                        if (preparing && app.sheet == null) {
+                            Box(
+                                Modifier
+                                    .align(Alignment.Center)
+                                    .shadow(6.dp, CircleShape)
+                                    .clip(CircleShape)
+                                    .background(c.surface)
+                                    .padding(horizontal = NhakoSpace.s5, vertical = NhakoSpace.s3),
+                            ) {
+                                BasicText(t("transfer.connecting"), style = NhakoType.callout.style(c.textPrimary))
+                            }
+                        }
                         ToastHost(app, Modifier.align(Alignment.BottomCenter).windowInsetsPadding(WindowInsets.navigationBars).padding(bottom = 136.dp))
                     }
                 }
@@ -84,17 +115,27 @@ class QuickSendActivity : ComponentActivity() {
         val text = intent.takeIf { it.action == Intent.ACTION_SEND }?.getStringExtra(Intent.EXTRA_TEXT)
         if (text != null && IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java) == null) {
             lifecycleScope.launch {
-                if (target != null && awaitEngine()) {
+                val ready = awaitEngine()
+                preparing = false
+                if (!app.stageText(text)) {
+                    Toast.makeText(this@QuickSendActivity, t(if (text.isBlank()) "send.clipboard.empty" else "send.text.tooLong"), Toast.LENGTH_SHORT).show()
+                    return@launch finish()
+                }
+                if (target != null && ready) {
                     sendingTo(target)
                     app.sendTextTo(target, text)
-                } else app.shareText(text)
+                } else {
+                    app.sheet = Sheet.Send
+                }
             }
             return true
         }
         val uris = sharedUris()
         if (uris.isEmpty()) return false
         lifecycleScope.launch {
+            val ready = awaitEngine()
             val picked = runCatching { app.engine.stage(uris.map { it.toString() }) }.getOrNull()
+            preparing = false
             if (picked == null || picked.files.isEmpty()) {
                 Toast.makeText(this@QuickSendActivity, t("send.failed"), Toast.LENGTH_SHORT).show()
                 return@launch finish()
@@ -103,7 +144,7 @@ class QuickSendActivity : ComponentActivity() {
                 val skipped = if (picked.skipped == 1) t("send.skipped.one") else t("send.skipped.many", "n" to picked.skipped)
                 Toast.makeText(this@QuickSendActivity, skipped, Toast.LENGTH_SHORT).show()
             }
-            if (target != null && awaitEngine()) {
+            if (target != null && ready) {
                 sendingTo(target)
                 app.sendTo(target, picked.files)
             } else {
@@ -166,7 +207,18 @@ class QuickSendActivity : ComponentActivity() {
     private fun handOff() {
         leaving = true
         nhako.app.clearStaged()
-        startActivity(Intent(intent).setClass(this, MainActivity::class.java).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))
+        val forwarded = Intent(intent).setClass(this, MainActivity::class.java).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        // Ensure ClipData carries every shared URI so Android preserves read URI permissions across activities.
+        val hasUriClip = forwarded.clipData?.let { c -> (0 until c.itemCount).any { c.getItemAt(it).uri != null } } == true
+        if (!hasUriClip) {
+            val uris = sharedUris()
+            if (uris.isNotEmpty()) {
+                val clip = ClipData.newRawUri("shared", uris.first())
+                for (i in 1 until uris.size) clip.addItem(ClipData.Item(uris[i]))
+                forwarded.clipData = clip
+            }
+        }
+        startActivity(forwarded)
         finish()
     }
 

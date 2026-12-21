@@ -148,7 +148,11 @@ private class RoomPixels(val k: Float, val ox: Float, val oy: Float) {
     fun y(w: Float) = oy + w * k
 }
 
-private val roomBitmapCache = android.util.LruCache<String, ImageBitmap>(48)
+/** Bounded by kilobytes (16 MB max) rather than bitmap count to prevent RAM bloat on mobile. */
+private val roomBitmapCache = object : android.util.LruCache<String, ImageBitmap>(16 * 1024) {
+    override fun sizeOf(key: String, value: ImageBitmap): Int =
+        ((value.width.toLong() * value.height.toLong() * 4L) / 1024L).toInt().coerceAtLeast(1)
+}
 
 /** Pictures load off the main thread and stay cached so returning to Home never flashes black. */
 @Composable
@@ -441,7 +445,20 @@ fun RoundAction(icon: String, label: String, onClick: () -> Unit, modifier: Modi
  * away, the handle stays, with every device that isn't in the room as a bubble.
  */
 @Composable
-fun HomePanel(app: AppState, others: List<Device>, open: Boolean, setOpen: (Boolean) -> Unit, onPick: (String) -> Unit, modifier: Modifier = Modifier, above: @Composable ColumnScope.() -> Unit) {
+fun HomePanel(
+    app: AppState,
+    others: List<Device>,
+    open: Boolean,
+    setOpen: (Boolean) -> Unit,
+    onPick: (String) -> Unit,
+    modifier: Modifier = Modifier,
+    onSendFiles: (() -> Unit)? = null,
+    onSendFolder: (() -> Unit)? = null,
+    onChooseStaged: (() -> Unit)? = null,
+    above: @Composable ColumnScope.() -> Unit,
+) {
+    val c = Nhako.colors
+    val isSimple = app.prefs.homeStage == io.github.kimzam30.nhakobeam.state.HomeStage.Simple
     val density = LocalDensity.current
     val view = LocalView.current
     val reduced = Nhako.reducedMotion
@@ -507,12 +524,12 @@ fun HomePanel(app: AppState, others: List<Device>, open: Boolean, setOpen: (Bool
             Modifier.fillMaxWidth().height(28.dp).testTag("panel-handle").clickable(role = Role.Button, onClickLabel = t("home.panel"), interactionSource = remember { MutableInteractionSource() }, indication = null) { settle(!open, 0f) }
                 .semantics { contentDescription = t("home.panel"); stateDescription = if (open) "open" else "closed" },
             contentAlignment = Alignment.Center,
-        ) { Box(Modifier.size(44.dp, 5.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.66f))) }
+        ) { Box(Modifier.size(44.dp, 5.dp).clip(CircleShape).background(if (isSimple) c.textTertiary.copy(alpha = 0.45f) else Color.White.copy(alpha = 0.66f))) }
         Box {
             Column(
                 Modifier.fillMaxWidth().onSizeChanged { buttonsH = it.height }.graphicsLayer { alpha = fadeStep(p(), hasOthers, 0); },
                 verticalArrangement = Arrangement.spacedBy(10.dp),
-            ) { PanelButtons(app, open, p, hasOthers) }
+            ) { PanelButtons(app, open, p, hasOthers, onSendFiles, onSendFolder, onChooseStaged) }
             // Only there once the buttons have moved away: otherwise it would sit over them and take their taps.
             val showBubbles by remember(travel) { derivedStateOf { y.value > 1f } }
             if (hasOthers && showBubbles) Bubbles(app, others, onPick, p, open)
@@ -537,7 +554,15 @@ private fun fadeStep(p: Float, hasOthers: Boolean, i: Int): Float {
 }
 
 @Composable
-private fun PanelButtons(app: AppState, open: Boolean, p: () -> Float, hasOthers: Boolean) {
+private fun PanelButtons(
+    app: AppState,
+    open: Boolean,
+    p: () -> Float,
+    hasOthers: Boolean,
+    onSendFiles: (() -> Unit)? = null,
+    onSendFolder: (() -> Unit)? = null,
+    onChooseStaged: (() -> Unit)? = null,
+) {
     val c = Nhako.colors
     val onLayer: (Int) -> Modifier = { i ->
         Modifier.graphicsLayer {
@@ -552,11 +577,17 @@ private fun PanelButtons(app: AppState, open: Boolean, p: () -> Float, hasOthers
     Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
         NButton(
             if (app.hasStaged) t("send.choose.title") + "…" else t("home.action.sendFiles"),
-            { if (app.hasStaged) app.sheet = Sheet.Send else app.platform.pickFiles() },
+            {
+                if (app.hasStaged) {
+                    if (onChooseStaged != null) onChooseStaged() else app.sheet = Sheet.Send
+                } else {
+                    if (onSendFiles != null) onSendFiles() else app.platform.pickFiles()
+                }
+            },
             Modifier.weight(1f).then(onLayer(4)), full = true, size = ButtonSize.Lg, icon = "paper-plane-tilt", iconWeight = IconWeight.Fill, enabled = open,
         )
         if (!app.hasStaged) {
-            RoundAction("folder-simple", t("home.action.folder"), { app.platform.pickFolder() }, onLayer(3), enabled = open)
+            RoundAction("folder-simple", t("home.action.folder"), { if (onSendFolder != null) onSendFolder() else app.platform.pickFolder() }, onLayer(3), enabled = open)
             RoundAction("text-aa", t("home.action.text"), { app.sheet = Sheet.Compose() }, onLayer(2), enabled = open)
             RoundAction("clipboard-text", t("home.action.clipboard"), { app.stageClipboard() }, onLayer(1), enabled = open)
         }
