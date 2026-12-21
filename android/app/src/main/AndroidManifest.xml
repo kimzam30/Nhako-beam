@@ -20,8 +20,11 @@
         tools:targetApi="37" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- Keeps a transfer going with the screen off. -->
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+    <!-- One-click APK updates in non-store builds. -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <!-- Always ready to receive: stays reachable for your devices with no screen open. -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" />
     <!-- ...from the moment the phone starts. -->

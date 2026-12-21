@@ -91,7 +91,8 @@ fun OnboardingScreen(app: AppState) {
     var index by rememberSaveable { mutableIntStateOf(0) }
     var dir by remember { mutableIntStateOf(1) }
     val step = steps[index.coerceIn(0, steps.lastIndex)]
-    LaunchedEffect(Unit) { if (app.selfName.isBlank()) app.selfName = "My phone" }
+    val isTablet = LocalContext.current.resources.configuration.smallestScreenWidthDp >= 600
+    LaunchedEffect(Unit) { if (app.selfName.isBlank()) app.selfName = if (isTablet) "My tablet" else "My phone" }
 
     fun go(d: Int) {
         dir = d
@@ -155,7 +156,7 @@ fun OnboardingScreen(app: AppState) {
                         ) {
                             PhIcon("folder-open", size = 20.dp, tint = c.accentText)
                             Spacer(Modifier.width(NhakoSpace.s3))
-                            BasicText("Download/Nhako Beam", style = NhakoType.body.style(c.textPrimary))
+                            BasicText(app.saveLocation.ifBlank { "Download/Beam" }, style = NhakoType.body.style(c.textPrimary))
                         }
                     }
                 }

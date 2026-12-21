@@ -344,6 +344,7 @@ fun <T> NSegmented(options: List<SegmentOption<T>>, value: T, onChange: (T) -> U
                         Modifier.padding(horizontal = NhakoSpace.s1),
                         style = NhakoType.callout.style(if (on) c.textPrimary else c.textSecondary).copy(fontWeight = androidx.compose.ui.text.font.FontWeight(if (on) 600 else 500), textAlign = TextAlign.Center),
                         maxLines = if (large) 2 else 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
             }

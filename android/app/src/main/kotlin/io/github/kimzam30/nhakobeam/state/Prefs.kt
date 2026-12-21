@@ -20,12 +20,17 @@ interface Prefs {
     var updateSeen: String?
     /** Keep receiving with no screen open, from the moment the phone starts (on by default). */
     var alwaysReady: Boolean
+    /** Simple floating device orbs (default) or the optional Lofi Room. */
+    var homeStage: HomeStage
     /** Who's asleep at the desk in Home's room. */
     var roomPerson: RoomPerson
     /** The devices you picked for the room; null until you first tick one (it fills up by itself till then). */
     var roomPicked: Set<String>?
+    /** Custom user-rearranged order of device bubbles in Simple Stage. */
+    var bubbleOrder: List<String>
 }
 
+enum class HomeStage { Simple, Room }
 enum class RoomPerson { Boy, Girl }
 
 /** Saved in SharedPreferences; the Compose state makes theme and motion switch live. */
@@ -70,6 +75,13 @@ class SharedPrefs(context: Context) : Prefs {
             alwaysState = v
             sp.edit().putBoolean("alwaysReady", v).apply()
         }
+    private var stageState by mutableStateOf(runCatching { HomeStage.valueOf(sp.getString("homeStage", null) ?: "Simple") }.getOrDefault(HomeStage.Simple))
+    override var homeStage: HomeStage
+        get() = stageState
+        set(v) {
+            stageState = v
+            sp.edit().putString("homeStage", v.name).apply()
+        }
     private var personState by mutableStateOf(runCatching { RoomPerson.valueOf(sp.getString("roomPerson", null) ?: "Boy") }.getOrDefault(RoomPerson.Boy))
     override var roomPerson: RoomPerson
         get() = personState
@@ -84,6 +96,16 @@ class SharedPrefs(context: Context) : Prefs {
             pickedState = v
             sp.edit().putStringSet("roomPicked", v).apply()
         }
+    private var bubbleOrderState by mutableStateOf(
+        sp.getString("bubbleOrder", null)?.split(',')?.filter { it.isNotBlank() }.orEmpty(),
+    )
+    override var bubbleOrder: List<String>
+        get() = bubbleOrderState
+        set(v) {
+            val clean = v.distinct().filter { it.isNotBlank() }
+            bubbleOrderState = clean
+            sp.edit().putString("bubbleOrder", clean.joinToString(",")).apply()
+        }
 }
 
 /** For previews and tests. */
@@ -94,6 +116,8 @@ class MemoryPrefs(onboarded: Boolean = true) : Prefs {
     override var sounds by mutableStateOf(SoundPref.Soft)
     override var updateSeen: String? = null
     override var alwaysReady by mutableStateOf(true)
+    override var homeStage by mutableStateOf(HomeStage.Simple)
     override var roomPerson by mutableStateOf(RoomPerson.Boy)
     override var roomPicked by mutableStateOf<Set<String>?>(null)
+    override var bubbleOrder by mutableStateOf<List<String>>(emptyList())
 }

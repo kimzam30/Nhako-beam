@@ -4,7 +4,8 @@
   "description": "What the app's windows (the main window and the tray popover) may do. App commands (the engine bridge in src/lib.rs) are allowed by default.",
   "windows": [
     "main",
-    "popover"
+    "popover",
+    "incoming"
   ],
   "permissions": [
     "core:default",

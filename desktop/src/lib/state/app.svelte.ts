@@ -4,6 +4,7 @@ import { prefs } from './prefs.svelte';
 import { breakpoint } from '../tokens';
 import { MockEngine } from '../engine/mock';
 import { TauriEngine, isTauri, message } from '../engine/tauri';
+import { withoutTwins } from './sendList';
 import type {
   Connection,
   Device,
@@ -166,6 +167,8 @@ class AppState {
   moments = $state({ found: 0, done: 0, failed: 0 });
   /** Who can send to me (saved by the engine). */
   whoCanSend = $state<WhoCanSend>('yourDevices');
+  /** Maximum bytes auto-accepted without confirmation (0 = unlimited). */
+  autoAcceptMaxBytes = $state<number>(0);
   /** Text waiting to be sent, instead of files (the tray shows it; a device takes it). */
   stagedText = $state<string | null>(null);
   /** On Wi-Fi or a cable, where nearby devices can be found. Android tells; the desktop app
@@ -200,9 +203,9 @@ class AppState {
   isAndroid = $derived(!this.native && (this.platformMode === 'android' || (this.platformMode === 'auto' && this.coarsePointer)));
   layout = $derived<Layout>(this.width >= breakpoint.expanded ? 'expanded' : this.width >= breakpoint.medium ? 'medium' : 'compact');
   reachable = $derived(this.devices.filter((d) => d.reachable));
-  /** Radar order: trusted first, then nearby, offline last. */
+  /** Radar order: trusted first, then nearby, offline last (deduplicated against offline twins). */
   radarDevices = $derived(
-    [...this.devices].sort((a, b) => Number(b.reachable) - Number(a.reachable) || Number(b.trusted) - Number(a.trusted) || a.name.localeCompare(b.name)),
+    [...withoutTwins(this.devices)].sort((a, b) => Number(b.reachable) - Number(a.reachable) || Number(b.trusted) - Number(a.trusted) || a.name.localeCompare(b.name)),
   );
   activeTransfers = $derived(this.transfers.filter((x) => ACTIVE.has(x.status)));
   /** Nothing has happened for a while: the room, pulses and the 3D bolt hold still to save the
@@ -287,6 +290,7 @@ class AppState {
     void this.engine.getConnection().then((c) => (this.connection = c), unread('the connection'));
     void this.engine.getLanDiscovery().then((on) => (this.lanDiscovery = on), unread('Find nearby devices'));
     void this.engine.getWhoCanSend().then((who) => (this.whoCanSend = who), unread('Who can send'));
+    void this.engine.getAutoAcceptMaxBytes?.().then((b) => (this.autoAcceptMaxBytes = b), unread('Auto-accept limit'));
     void this.engine.getUpdateCheck().then((on) => (this.updateCheck = on), unread('the update check'));
     try {
       this.updateSeen = localStorage.getItem(UPDATE_SEEN);
@@ -1060,6 +1064,7 @@ class AppState {
     | { kind: 'idle' }
     | { kind: 'downloading'; doneBytes: number; totalBytes: number }
     | { kind: 'ready'; path: string }
+    | { kind: 'installing'; path: string }
     | { kind: 'failed'; reason: string }
   >({ kind: 'idle' });
 
@@ -1079,9 +1084,35 @@ class AppState {
   /** Runs the verified platform installer (Windows NSIS or Linux pkexec apt-get) and restarts. */
   installUpdate(): void {
     if (this.updateState.kind !== 'ready' || !this.engine.installUpdate) return;
-    this.engine.installUpdate(this.updateState.path).catch((e) => {
+    const path = this.updateState.path;
+    this.updateState = { kind: 'installing', path };
+    this.engine.installUpdate(path).catch((e) => {
+      this.updateState = { kind: 'ready', path };
       this.toast(message(e), 'danger');
     });
+  }
+
+  async setAutoAcceptMaxBytes(bytes: number): Promise<boolean> {
+    const prev = this.autoAcceptMaxBytes;
+    this.autoAcceptMaxBytes = bytes;
+    try {
+      await this.engine.setAutoAcceptMaxBytes?.(bytes);
+      return true;
+    } catch {
+      this.autoAcceptMaxBytes = prev;
+      this.toast(t('settings.receive.who.failed'), 'danger');
+      return false;
+    }
+  }
+
+  revokeDevice(deviceId: string): void {
+    if (this.engine.revokeDevice) this.engine.revokeDevice(deviceId);
+    else this.engine.setTrusted(deviceId, false);
+  }
+
+  syncCircle(): void {
+    this.engine.syncCircle?.();
+    this.toast(t('settings.circle.synced'), 'success');
   }
 
   // ---------- Trust from Nearby ----------

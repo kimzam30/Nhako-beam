@@ -52,24 +52,31 @@ pub enum WakeError {
     Unreachable(String),
 }
 
+fn wake_client() -> Result<&'static reqwest::Client, WakeError> {
+    static CLIENT: std::sync::OnceLock<Result<reqwest::Client, String>> = std::sync::OnceLock::new();
+    let res = CLIENT.get_or_init(|| {
+        let tls = CaTlsConfig::default().client_config(default_provider()).map_err(|e| format!("TLS: {e}"))?;
+        reqwest::Client::builder()
+            .use_preconfigured_tls(tls)
+            .timeout(TIMEOUT)
+            .build()
+            .map_err(|e| e.to_string())
+    });
+    res.as_ref().map_err(|e| WakeError::Unreachable(e.clone()))
+}
+
 /// Asks the wake service to wake the device with this token.
 pub async fn send(url: &Url, token: &str) -> Result<(), WakeError> {
-    let tls = CaTlsConfig::default()
-        .client_config(default_provider())
-        .map_err(|e| WakeError::Unreachable(format!("TLS: {e}")))?;
-    let client = reqwest::Client::builder()
-        .use_preconfigured_tls(tls)
-        .timeout(TIMEOUT)
-        .build()
-        .map_err(|e| WakeError::Unreachable(e.to_string()))?;
+    let client = wake_client()?;
     let body = serde_json::json!({ "token": token }).to_string();
-    let res = client
-        .post(url.as_str())
-        .header("content-type", "application/json")
-        .body(body)
-        .send()
-        .await
-        .map_err(|e| WakeError::Unreachable(e.without_url().to_string()))?;
+    let mut req = client.post(url.as_str()).header("content-type", "application/json").body(body);
+    let secret = std::env::var("NHAKO_WAKE_SECRET")
+        .ok()
+        .or_else(|| option_env!("NHAKO_WAKE_SECRET").map(String::from));
+    if let Some(secret) = secret.filter(|s| !s.trim().is_empty()) {
+        req = req.header("authorization", format!("Bearer {}", secret.trim()));
+    }
+    let res = req.send().await.map_err(|e| WakeError::Unreachable(e.without_url().to_string()))?;
     match res.status().as_u16() {
         200..=299 => Ok(()),
         404 | 410 => Err(WakeError::Gone),

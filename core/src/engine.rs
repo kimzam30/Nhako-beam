@@ -308,6 +308,8 @@ pub(crate) struct Dev {
     pub paired: bool,
     pub reachable: bool,
     pub route: Option<Route>,
+    /// Last time this peer was heard from or successfully contacted.
+    pub last_seen: Option<Instant>,
 }
 
 enum Decision {
@@ -419,12 +421,12 @@ const ASK_AGAIN: Duration = Duration::from_secs(2);
 const ADAPTERS_EVERY: Duration = Duration::from_secs(10);
 /// The same in the background. Android also says when the network changes (`network_changed`),
 /// so this is only the fallback there.
-const ADAPTERS_IN_BACKGROUND: Duration = Duration::from_secs(60);
+const ADAPTERS_IN_BACKGROUND: Duration = Duration::from_secs(180);
 /// How often the housekeeping loop wakes on screen, and in the background or tray.
-const HOUSEKEEPING_EVERY: Duration = Duration::from_secs(15);
-const HOUSEKEEPING_IN_BACKGROUND: Duration = Duration::from_secs(60);
+const HOUSEKEEPING_EVERY: Duration = Duration::from_secs(30);
+const HOUSEKEEPING_IN_BACKGROUND: Duration = Duration::from_secs(120);
 /// How often the free space is read in the background.
-const FREE_SPACE_IN_BACKGROUND: Duration = Duration::from_secs(60);
+const FREE_SPACE_IN_BACKGROUND: Duration = Duration::from_secs(300);
 /// Your own server is checked this often while something is wrong with it, and otherwise.
 const SERVER_RECHECK_PROBLEM: Duration = Duration::from_secs(30);
 const SERVER_RECHECK: Duration = Duration::from_secs(300);
@@ -435,6 +437,10 @@ const REJOIN_EVERY: Duration = Duration::from_secs(300);
 const LAN_PATH_WAIT: Duration = Duration::from_secs(3);
 /// A device whose beacon hasn't been heard for this long (three announcements missed) is checked again.
 const QUIET_AFTER: Duration = Duration::from_secs(100);
+/// Untrusted devices that haven't been seen for this long are pruned so stale entries never linger.
+const UNTRUSTED_STALE_AFTER: Duration = Duration::from_secs(180);
+/// Offline code-paired (untrusted) devices expire after this long.
+const PAIRED_STALE_AFTER: Duration = Duration::from_secs(30 * 60);
 /// The most devices the beacon keeps track of.
 const MAX_HEARD: usize = 256;
 /// A device seen nearby again within this time isn't checked again.
@@ -443,7 +449,7 @@ const RECHECK_NEARBY: Duration = Duration::from_secs(20);
 const RECHECK_TRUSTED: Duration = Duration::from_secs(60);
 /// Both of the above while the app is in the background (Android) or the tray (desktop): nothing
 /// shows the device list then, and each check wakes the radio. Coming back checks them at once.
-const RECHECK_IN_BACKGROUND: Duration = Duration::from_secs(300);
+const RECHECK_IN_BACKGROUND: Duration = Duration::from_secs(600);
 /// With Who can send set to Everyone nearby, a device that isn't yours can ask this many times a
 /// minute, one request at a time...
 const STRANGER_OFFERS_PER_MINUTE: usize = 3;
@@ -754,10 +760,10 @@ impl Engine {
             if e.st().discovery != DiscoveryState::Blocked {
                 e.set_discovery(DiscoveryState::Searching);
             }
-            let trusted: Vec<EndpointId> = e.store().state.trusted.iter().map(|d| d.id).collect();
-            let nearby: Vec<EndpointId> = e.st().devices.iter().filter(|(_, d)| d.nearby).map(|(id, _)| *id).collect();
+            let mut targets: HashSet<EndpointId> = e.store().state.trusted.iter().map(|d| d.id).collect();
+            targets.extend(e.st().devices.iter().filter(|(_, d)| d.nearby).map(|(id, _)| *id));
             let mut checks = n0_future::FuturesUnordered::new();
-            for id in trusted.into_iter().chain(nearby) {
+            for id in targets {
                 checks.push(e.clone().check_device(id));
             }
             let settle = tokio::time::sleep(Duration::from_secs(3));
@@ -780,6 +786,7 @@ impl Engine {
     /// addresses again, the beacon at its adapters, and then nearby devices are looked for now
     /// instead of at the next timer.
     pub fn network_changed(&self) {
+        net::refresh_cgnat_overlay_cache();
         let e = self.clone();
         self.spawn_bg(async move {
             e.endpoint().network_change().await;
@@ -1017,24 +1024,48 @@ impl Engine {
 
     pub fn set_trusted(&self, device: &str, trusted: bool) {
         let Some(id) = parse_device_id(device) else { return };
+        let me_id = self.id();
+        if id == me_id {
+            return;
+        }
+        let me_info = self.me_info();
+        let peer_info = if trusted {
+            self.st().devices.get(&id).and_then(|d| d.info.clone())
+        } else {
+            None
+        };
+        let mut sync_peers: Vec<EndpointId> = Vec::new();
         {
             let mut s = self.store();
+            let now = now_ms();
             if trusted {
                 if s.trusted(&id).is_none() {
-                    let info = self.st().devices.get(&id).and_then(|d| d.info.clone());
-                    let Some(info) = info else { return };
+                    let Some(info) = peer_info else { return };
                     s.state.trusted.push(TrustedDevice {
                         id,
-                        name: info.name,
+                        name: info.name.clone(),
                         kind: info.kind,
                         os: info.os,
                         auto_accept: false,
-                        added_at: now_ms(),
+                        added_at: now,
                         wake: None,
                     });
+                    let my_wake = s.state.wake_token.clone();
+                    let circle = s
+                        .state
+                        .circle
+                        .get_or_insert_with(|| crate::circle::CircleState::new_random(me_id, &me_info, my_wake.clone(), now));
+                    circle.upsert_active(me_id, &me_info, my_wake, now);
+                    circle.upsert_active(id, &info, None, now);
+                    sync_peers = s.state.trusted.iter().map(|d| d.id).collect();
                 }
             } else {
                 s.state.trusted.retain(|d| d.id != id);
+                if let Some(circle) = s.state.circle.as_mut()
+                    && circle.revoke(id, now)
+                {
+                    sync_peers = s.state.trusted.iter().map(|d| d.id).collect();
+                }
             }
             if let Err(e) = s.save() {
                 warn!("couldn't save trusted devices: {e}");
@@ -1057,11 +1088,52 @@ impl Engine {
                 }
             };
             if gone {
+                self.inner.learned.remove_endpoint_info(id);
                 self.emit(EngineEvent::DeviceLost { device_id: device_id(&id) });
-                return;
+            } else {
+                self.emit_device(&id);
+            }
+        } else {
+            self.emit_device(&id);
+        }
+        for peer in sync_peers {
+            if peer != me_id {
+                self.spawn_bg(self.clone().check_device(peer));
             }
         }
-        self.emit_device(&id);
+    }
+
+    /// Revokes `device` across the whole Beam Device Circle and removes it locally.
+    pub fn revoke_device(&self, device: &str) {
+        self.set_trusted(device, false);
+    }
+
+    /// Current Beam Device Circle summary, if a Circle is active.
+    pub fn circle_summary(&self) -> Option<crate::circle::CircleSummary> {
+        self.store().state.circle.as_ref().map(|c| c.summary())
+    }
+
+    /// Pings all trusted Circle devices immediately to sync roster updates and revocations.
+    pub fn sync_circle(&self) {
+        let targets: Vec<EndpointId> = self.store().state.trusted.iter().map(|d| d.id).collect();
+        for id in targets {
+            self.spawn_bg(self.clone().check_device(id));
+        }
+    }
+
+    /// Optional auto-accept guardrail: transfers larger than this (`0` = unlimited) ask first.
+    pub fn auto_accept_max_bytes(&self) -> u64 {
+        self.store().state.auto_accept_max_bytes
+    }
+
+    pub fn set_auto_accept_max_bytes(&self, bytes: u64) {
+        let mut s = self.store();
+        if s.state.auto_accept_max_bytes != bytes {
+            s.state.auto_accept_max_bytes = bytes;
+            if let Err(e) = s.save() {
+                warn!("couldn't save auto_accept_max_bytes: {e}");
+            }
+        }
     }
 
     pub fn set_auto_accept(&self, device: &str, on: bool) {
@@ -1082,8 +1154,18 @@ impl Engine {
         if name.is_empty() {
             return;
         }
+        let me_id = self.id();
         let mut s = self.store();
-        s.state.name = name;
+        s.state.name = name.clone();
+        let my_info = DeviceInfo {
+            name,
+            kind: s.state.kind,
+            os: OsPlatform::current(),
+        };
+        let my_wake = s.state.wake_token.clone();
+        if let Some(circle) = s.state.circle.as_mut() {
+            circle.upsert_active(me_id, &my_info, my_wake, now_ms());
+        }
         if let Err(e) = s.save() {
             warn!("couldn't save the device name: {e}");
         }
@@ -1214,7 +1296,7 @@ impl Engine {
         }
         let e = self.clone();
         let target = self.inner.cfg.update_target.clone();
-        tokio::spawn(async move {
+        self.spawn_bg(async move {
             match crate::update::check_for(&url, env!("CARGO_PKG_VERSION"), target.as_deref()).await {
                 Ok(found) => {
                     {
@@ -1254,7 +1336,7 @@ impl Engine {
             .and_then(|t| crate::update::current_target(Some(t)))
             .or_else(|| self.inner.cfg.update_target.clone());
         let e = self.clone();
-        tokio::spawn(async move {
+        self.spawn_bg(async move {
             struct ClearDownloading(Arc<Inner>);
             impl Drop for ClearDownloading {
                 fn drop(&mut self) {
@@ -1306,9 +1388,18 @@ impl Engine {
     /// Trusted devices get it in the next hello.
     pub fn set_wake_token(&self, token: Option<String>) {
         let token = token.map(|t| t.trim().to_string()).filter(|t| wake::valid_token(t));
+        let me_id = self.id();
         let mut s = self.store();
         if s.state.wake_token != token {
-            s.state.wake_token = token;
+            s.state.wake_token = token.clone();
+            let my_info = DeviceInfo {
+                name: s.state.name.clone(),
+                kind: s.state.kind,
+                os: OsPlatform::current(),
+            };
+            if let Some(circle) = s.state.circle.as_mut() {
+                circle.upsert_active(me_id, &my_info, token, now_ms());
+            }
             if let Err(e) = s.save() {
                 warn!("couldn't save the wake token: {e}");
             }
@@ -1542,6 +1633,7 @@ impl Engine {
             d.info = Some(info.clone());
             d.reachable = true;
             d.route = Some(route);
+            d.last_seen = Some(Instant::now());
             if route == Route::Nearby {
                 d.nearby = true;
             }
@@ -1563,12 +1655,112 @@ impl Engine {
         }
     }
 
-    /// What this device adds to its hello for `peer`: the wake token, for trusted devices only.
+    /// What this device adds to its hello for `peer`: wake token and Circle roster, for trusted devices only.
     pub(crate) fn hello_ext_for(&self, peer: &EndpointId) -> HelloExt {
         let s = self.store();
+        let is_trusted = s.trusted(peer).is_some();
         HelloExt {
-            wake: s.trusted(peer).and(s.state.wake_token.clone()),
+            wake: is_trusted.then(|| s.state.wake_token.clone()).flatten(),
+            circle: is_trusted.then(|| s.state.circle.as_ref().and_then(|c| c.to_sync())).flatten(),
             ..HelloExt::default()
+        }
+    }
+
+    /// Merges a verified `CircleSync` received from a mutually trusted peer.
+    /// Newly learned Circle members are added to `trusted` (with `auto_accept = false`) and
+    /// inserted into `st.devices` so even sleeping mobile devices appear wakeable; revoked
+    /// members (or this device if self-revoked) are removed immediately.
+    pub(crate) fn note_circle(&self, peer: &EndpointId, ext: &HelloExt) {
+        let Some(sync) = ext.circle.as_ref() else { return };
+        if !sync.verify() {
+            return;
+        }
+        let me_id = self.id();
+        let me_info = self.me_info();
+        let now = now_ms();
+        let (to_probe, to_emit, to_remove): (Vec<EndpointId>, Vec<(EndpointId, DeviceInfo)>, Vec<EndpointId>) = {
+            let mut s = self.store();
+            if s.trusted(peer).is_none() {
+                return;
+            }
+            let my_wake = s.state.wake_token.clone();
+            let outcome = if let Some(circle) = s.state.circle.as_mut() {
+                circle.merge(sync, me_id)
+            } else if let Some((adopted, out)) = crate::circle::CircleState::adopt(sync, me_id, &me_info, my_wake, now) {
+                s.state.circle = Some(adopted);
+                out
+            } else {
+                return;
+            };
+            if outcome.self_revoked {
+                let removed: Vec<EndpointId> = s.state.trusted.drain(..).map(|d| d.id).collect();
+                s.state.circle = None;
+                if let Err(e) = s.save() {
+                    warn!("couldn't save circle self-revocation: {e}");
+                }
+                (Vec::new(), Vec::new(), removed)
+            } else {
+                if !outcome.changed {
+                    return;
+                }
+                let mut to_probe = Vec::new();
+                let mut to_emit = Vec::new();
+                for m in &outcome.added_or_updated {
+                    let info = DeviceInfo {
+                        name: m.name.clone(),
+                        kind: m.kind,
+                        os: m.os,
+                    };
+                    if let Some(t) = s.trusted_mut(&m.id) {
+                        t.name = m.name.clone();
+                        t.kind = m.kind;
+                        t.os = m.os;
+                        if m.wake.as_deref().is_some_and(wake::valid_token) {
+                            t.wake = m.wake.clone();
+                        }
+                        to_emit.push((m.id, info));
+                    } else {
+                        s.state.trusted.push(TrustedDevice {
+                            id: m.id,
+                            name: m.name.clone(),
+                            kind: m.kind,
+                            os: m.os,
+                            auto_accept: false,
+                            added_at: now,
+                            wake: m.wake.clone().filter(|w| wake::valid_token(w)),
+                        });
+                        to_probe.push(m.id);
+                        to_emit.push((m.id, info));
+                    }
+                }
+                for rev in &outcome.revoked_ids {
+                    s.state.trusted.retain(|d| d.id != *rev);
+                }
+                if let Err(e) = s.save() {
+                    warn!("couldn't save circle sync: {e}");
+                }
+                (to_probe, to_emit, outcome.revoked_ids)
+            }
+        };
+        for id in to_remove {
+            let removed = self.st().devices.remove(&id).is_some();
+            self.inner.learned.remove_endpoint_info(id);
+            if removed {
+                self.emit(EngineEvent::DeviceLost { device_id: device_id(&id) });
+            }
+        }
+        {
+            let mut st = self.st();
+            for (id, info) in &to_emit {
+                let d = st.devices.entry(*id).or_default();
+                d.info = Some(info.clone());
+            }
+        }
+        for (id, _) in to_emit {
+            self.emit_device(&id);
+        }
+        for id in to_probe {
+            self.spawn_bg(self.clone().check_device(id));
         }
     }
 
@@ -1581,7 +1773,15 @@ impl Engine {
             if t.wake == token {
                 return;
             }
-            t.wake = token;
+            t.wake = token.clone();
+            let info = DeviceInfo {
+                name: t.name.clone(),
+                kind: t.kind,
+                os: t.os,
+            };
+            if let Some(circle) = s.state.circle.as_mut() {
+                circle.upsert_active(*peer, &info, token, now_ms());
+            }
             if let Err(e) = s.save() {
                 warn!("couldn't save a wake token: {e}");
             }
@@ -1659,6 +1859,7 @@ impl Engine {
         match net::ping(&self.inner.endpoint, id, me, &ext, Duration::from_secs(8)).await {
             Ok((info, theirs, route)) => {
                 self.note_wake(&id, &theirs);
+                self.note_circle(&id, &theirs);
                 self.note_peer(id, info, route);
             }
             Err(err) => {
@@ -1670,20 +1871,24 @@ impl Engine {
 
     fn mark_unreachable(&self, id: &EndpointId) {
         let trusted = self.store().trusted(id).is_some();
-        let (changed, remove) = {
+        let (changed, removed, emit_lost) = {
             let mut st = self.st();
             let Some(d) = st.devices.get_mut(id) else { return };
             let known = d.info.is_some();
             let changed = d.reachable && known;
             d.reachable = false;
             d.route = None;
-            let remove = !trusted && !d.paired;
+            let paired_expired = d.paired && d.last_seen.is_some_and(|t| t.elapsed() >= PAIRED_STALE_AFTER);
+            let remove = !trusted && (!d.paired || paired_expired);
             if remove {
                 st.devices.remove(id);
             }
-            (changed, remove && known)
+            (changed, remove, remove && known)
         };
-        if remove {
+        if removed {
+            self.inner.learned.remove_endpoint_info(*id);
+        }
+        if emit_lost {
             self.emit(EngineEvent::DeviceLost { device_id: device_id(id) });
         } else if changed {
             self.emit_device(id);
@@ -1828,6 +2033,7 @@ impl Engine {
             let d = st.devices.entry(id).or_default();
             let newly = !std::mem::replace(&mut d.nearby, true);
             let now = Instant::now();
+            d.last_seen = Some(now);
             let check = if st.nearby_checked.get(&id).is_some_and(|t| now - *t < every) {
                 false
             } else {
@@ -1843,19 +2049,24 @@ impl Engine {
             self.emit_device(&id);
         }
         if check {
-            tokio::spawn(self.clone().check_device(id));
+            self.spawn_bg(self.clone().check_device(id));
         }
     }
 
-    /// Checks every trusted device, except those a nearby announcement got checked within `fresh`.
+    /// Checks trusted devices, skipping those checked nearby within `fresh`.
+    /// When backgrounded, skips probing already-offline trusted devices to avoid waking mobile
+    /// radios with 8s QUIC+TLS timeouts. Returning to foreground or calling `rescan()` checks all.
     fn check_trusted(&self, fresh: Duration) {
+        let foreground = self.is_foreground();
         let trusted: Vec<EndpointId> = self.store().state.trusted.iter().map(|d| d.id).collect();
-        let recent: HashSet<EndpointId> = {
+        let (recent, reachable): (HashSet<EndpointId>, HashSet<EndpointId>) = {
             let st = self.st();
-            st.nearby_checked.iter().filter(|(_, t)| t.elapsed() < fresh).map(|(id, _)| *id).collect()
+            let recent = st.nearby_checked.iter().filter(|(_, t)| t.elapsed() < fresh).map(|(id, _)| *id).collect();
+            let reachable = st.devices.iter().filter(|(_, d)| d.reachable).map(|(id, _)| *id).collect();
+            (recent, reachable)
         };
-        for id in trusted.into_iter().filter(|id| !recent.contains(id)) {
-            tokio::spawn(self.clone().check_device(id));
+        for id in trusted.into_iter().filter(|id| !recent.contains(id) && (foreground || reachable.contains(id))) {
+            self.spawn_bg(self.clone().check_device(id));
         }
     }
 
@@ -1864,8 +2075,7 @@ impl Engine {
     }
 
     /// The app is on screen (`true`) or in the background or tray. In the background, devices are
-    /// checked every 5 minutes instead of every 20 to 60 seconds. Coming back checks them at once,
-    /// so the list is fresh when you look.
+    /// checked less often and offline peers are not probed. Coming back checks them at once.
     pub fn set_foreground(&self, on: bool) {
         let was = self.inner.foreground.swap(on, std::sync::atomic::Ordering::Relaxed);
         if on && !was {
@@ -1875,18 +2085,59 @@ impl Engine {
         }
     }
 
-    /// A device stopped announcing itself. Checks whether it is still reachable some other way.
+    /// A device stopped announcing itself on LAN.
+    /// Trusted or actively transferring peers are checked over WAN. Untrusted idle peers are
+    /// dropped cleanly so they never become permanent stale ghost entries.
     fn lost_nearby(&self, id: EndpointId) {
+        let trusted = self.store().trusted(&id).is_some();
+        let active_tx = self.st().transfers.values().any(|tx| tx.peer == id && !tx.t.status.is_final());
         if let Some(d) = self.st().devices.get_mut(&id) {
             d.nearby = false;
         }
-        self.emit_device(&id);
-        tokio::spawn(self.clone().check_device(id));
+        if trusted || active_tx {
+            self.emit_device(&id);
+            self.spawn_bg(self.clone().check_device(id));
+        } else {
+            self.mark_unreachable(&id);
+        }
     }
 
-    /// Free space every 15 s (every minute in the background), trusted devices every 60 s (every
-    /// 5 minutes in the background), skipping any just checked because it was seen nearby. In the
-    /// background it wakes once a minute instead of every 15 s, and coming back on screen wakes it.
+    /// Prunes offline untrusted peers and expired offline code-paired peers, and probes live
+    /// mDNS-only untrusted peers whose `last_seen` has aged past `UNTRUSTED_STALE_AFTER` so live
+    /// peers stay online while dead peers are removed cleanly.
+    fn prune_stale_devices(&self) {
+        let trusted: HashSet<EndpointId> = self.store().state.trusted.iter().map(|d| d.id).collect();
+        let (drop_now, probe_now): (Vec<EndpointId>, Vec<EndpointId>) = {
+            let st = self.st();
+            let active_peers: HashSet<EndpointId> = st.transfers.values().filter(|tx| !tx.t.status.is_final()).map(|tx| tx.peer).collect();
+            let mut drop_now = Vec::new();
+            let mut probe_now = Vec::new();
+            for (id, d) in &st.devices {
+                if trusted.contains(id) || active_peers.contains(id) {
+                    continue;
+                }
+                if d.paired {
+                    if !d.reachable && d.last_seen.is_some_and(|t| t.elapsed() >= PAIRED_STALE_AFTER) {
+                        drop_now.push(*id);
+                    }
+                } else if !d.reachable || !d.nearby {
+                    drop_now.push(*id);
+                } else if d.last_seen.is_some_and(|t| t.elapsed() >= UNTRUSTED_STALE_AFTER) {
+                    probe_now.push(*id);
+                }
+            }
+            (drop_now, probe_now)
+        };
+        for id in drop_now {
+            self.mark_unreachable(&id);
+        }
+        for id in probe_now {
+            self.spawn_bg(self.clone().check_device(id));
+        }
+    }
+
+    /// Housekeeping loop: free space, own-server health, update checks, stale device pruning, and
+    /// trusted peer checks. Wakes less often in the background and immediately on foreground.
     async fn housekeeping_loop(self) {
         let mut trusted_checked = Instant::now();
         let mut free_checked: Option<Instant> = None;
@@ -1920,10 +2171,11 @@ impl Engine {
             if server_checked.elapsed() >= server_every && matches!(self.inner.network, Network::Own(_)) {
                 server_checked = Instant::now();
                 let e = self.clone();
-                tokio::spawn(async move {
+                self.spawn_bg(async move {
                     e.check_own_server().await;
                 });
             }
+            self.prune_stale_devices();
             self.maybe_check_update();
             let every = if foreground { RECHECK_TRUSTED } else { RECHECK_IN_BACKGROUND };
             if trusted_checked.elapsed() >= every {
@@ -1958,6 +2210,7 @@ impl Engine {
             return Err("not allowed".into());
         }
         self.note_wake(&peer, &ext);
+        self.note_circle(&peer, &ext);
         self.note_peer(peer, hello.info.clone(), net::route_of(&conn));
         wire::write_hello(
             &mut send,
@@ -2069,7 +2322,11 @@ impl Engine {
             }
         }
         let request_id = wire::transfer_id_str(&offer.id);
-        let auto = self.store().trusted(&peer).is_some_and(|t| t.auto_accept);
+        let auto = {
+            let s = self.store();
+            let max_auto = s.state.auto_accept_max_bytes;
+            s.trusted(&peer).is_some_and(|t| t.auto_accept) && (max_auto == 0 || total <= max_auto)
+        };
 
         let (decide_tx, decide_rx) = oneshot::channel();
         let request = (!auto).then(|| IncomingRequest {
@@ -2447,6 +2704,7 @@ impl Engine {
         let conn = self.connect(peer, Duration::from_secs(20)).await?;
         let (mut send, recv) = conn.open_bi().await.map_err(|e| e.to_string())?;
         let mut frames = spawn_frame_reader(recv);
+        let base = self.hello_ext_for(&peer);
         wire::write_hello(
             &mut send,
             &ClientHello {
@@ -2455,7 +2713,8 @@ impl Engine {
                 intent,
             },
             &HelloExt {
-                wake: self.hello_ext_for(&peer).wake,
+                wake: base.wake,
+                circle: base.circle,
                 ..extra.clone()
             },
         )
@@ -2463,6 +2722,7 @@ impl Engine {
         .map_err(|e| e.to_string())?;
         let (hello, ext): (ServerHello, HelloExt) = next_hello(&mut frames, Duration::from_secs(10)).await?;
         self.note_wake(&peer, &ext);
+        self.note_circle(&peer, &ext);
         self.note_peer(peer, hello.info, net::route_of(&conn));
         Ok((conn, send, frames))
     }

@@ -146,13 +146,86 @@ fn localhost_if_unspecified(mut a: std::net::SocketAddr) -> std::net::SocketAddr
     a
 }
 
+use std::sync::OnceLock;
+use std::sync::atomic::{AtomicI64, Ordering};
+
+static CGNAT_EPOCH: OnceLock<std::time::Instant> = OnceLock::new();
+static CGNAT_OVERLAY_CACHE: AtomicI64 = AtomicI64::new(0);
+
+/// Refreshes whether this machine currently has a local `100.64.0.0/10` tunnel/overlay interface
+/// (such as Tailscale). Without a local overlay adapter, `100.64/10` addresses belong to ISP
+/// CGNAT (including mobile cellular `rmnet_data0`) and must NOT be trusted as same-network LAN.
+pub fn refresh_cgnat_overlay_cache() {
+    CGNAT_OVERLAY_CACHE.store(0, Ordering::Relaxed);
+}
+
+fn is_overlay_adapter(i: &netdev::Interface) -> bool {
+    let name = i.name.to_ascii_lowercase();
+    let friendly = i.friendly_name.as_deref().unwrap_or("").to_ascii_lowercase();
+    i.is_tun()
+        || name.starts_with("tailscale")
+        || name.starts_with("utun")
+        || name.starts_with("tun")
+        || name == "wg"
+        || name
+            .strip_prefix("wg")
+            .is_some_and(|r| r.starts_with(|c: char| c.is_ascii_digit() || c == '-' || c == '_'))
+        || friendly.contains("tailscale")
+}
+
+fn has_local_cgnat_overlay() -> bool {
+    let epoch = CGNAT_EPOCH.get_or_init(std::time::Instant::now);
+    let now = epoch.elapsed().as_secs() as i64 + 1;
+    let cached = CGNAT_OVERLAY_CACHE.load(Ordering::Relaxed);
+    if cached != 0 && now.abs_diff(cached.abs()) < 60 {
+        return cached > 0;
+    }
+    let present = netdev::get_interfaces().into_iter().any(|i| {
+        i.is_up()
+            && !i.is_loopback()
+            && is_overlay_adapter(&i)
+            && i.ipv4.iter().any(|n| {
+                let o = n.addr().octets();
+                o[0] == 100 && (o[1] & 0xc0) == 64
+            })
+    });
+    let encoded = if present { now } else { -now };
+    CGNAT_OVERLAY_CACHE.store(encoded, Ordering::Relaxed);
+    present
+}
+
 /// Private, link-local, loopback and unique-local addresses count as "same network".
+/// `100.64.0.0/10` (Tailscale) counts only when this device itself has a local tunnel/overlay
+/// `100.64/10` interface, preventing strangers on ISP or cellular CGNAT from spoofing LAN.
 pub fn is_lan(ip: IpAddr) -> bool {
     match ip {
-        IpAddr::V4(v4) => v4.is_private() || v4.is_link_local() || v4.is_loopback() || (v4.octets()[0] == 100 && (v4.octets()[1] & 0xc0) == 64),
+        IpAddr::V4(v4) => {
+            if v4.is_private() || v4.is_link_local() || v4.is_loopback() {
+                true
+            } else if v4.octets()[0] == 100 && (v4.octets()[1] & 0xc0) == 64 {
+                has_local_cgnat_overlay()
+            } else {
+                false
+            }
+        }
         IpAddr::V6(v6) => {
             if let Some(v4) = v6.to_ipv4_mapped() {
                 return is_lan(IpAddr::V4(v4));
+            }
+            v6.is_loopback() || (v6.segments()[0] & 0xfe00) == 0xfc00 || (v6.segments()[0] & 0xffc0) == 0xfe80
+        }
+    }
+}
+
+#[cfg(test)]
+pub(crate) fn is_lan_with_overlay(ip: IpAddr, allow_cgnat_overlay: bool) -> bool {
+    match ip {
+        IpAddr::V4(v4) => {
+            v4.is_private() || v4.is_link_local() || v4.is_loopback() || (allow_cgnat_overlay && v4.octets()[0] == 100 && (v4.octets()[1] & 0xc0) == 64)
+        }
+        IpAddr::V6(v6) => {
+            if let Some(v4) = v6.to_ipv4_mapped() {
+                return is_lan_with_overlay(IpAddr::V4(v4), allow_cgnat_overlay);
             }
             v6.is_loopback() || (v6.segments()[0] & 0xfe00) == 0xfc00 || (v6.segments()[0] & 0xffc0) == 0xfe80
         }
@@ -247,16 +320,20 @@ mod tests {
             "172.16.4.4",
             "169.254.1.1",
             "127.0.0.1",
-            "100.64.0.1",
             "fe80::1",
             "fd00::1",
             "::1",
             "::ffff:192.168.0.1",
         ] {
-            assert!(is_lan(ip.parse().unwrap()), "{ip} should be same network");
+            assert!(is_lan_with_overlay(ip.parse().unwrap(), false), "{ip} should be same network");
         }
+        // 100.64/10 is same-network only when a local overlay interface (e.g. Tailscale) exists.
+        assert!(is_lan_with_overlay("100.64.0.1".parse().unwrap(), true));
+        assert!(!is_lan_with_overlay("100.64.0.1".parse().unwrap(), false));
+        assert!(is_lan_with_overlay("::ffff:100.64.0.1".parse().unwrap(), true));
+        assert!(!is_lan_with_overlay("::ffff:100.64.0.1".parse().unwrap(), false));
         for ip in ["8.8.8.8", "2001:4860::8888", "100.128.0.1", "::ffff:1.1.1.1"] {
-            assert!(!is_lan(ip.parse().unwrap()), "{ip} should be internet");
+            assert!(!is_lan_with_overlay(ip.parse().unwrap(), true), "{ip} should be internet");
         }
     }
 }

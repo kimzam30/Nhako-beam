@@ -2,8 +2,8 @@
   import { app, prettyPath } from '../lib/state/app.svelte';
   import { canTrust } from '../lib/state/sendList';
   import { fileMenu as fileMenuSetting, keepRunning as keepRunningSetting, startAtLogin as startAtLoginSetting, type FileMenu } from '../lib/shell';
-  import { prefs, type MotionPref, type SoundPref, type ThemePref } from '../lib/state/prefs.svelte';
-  import { t } from '../lib/copy';
+  import { prefs, type HomeStagePref, type MotionPref, type SoundPref, type ThemePref } from '../lib/state/prefs.svelte';
+  import { t, type CopyKey } from '../lib/copy';
   import { springIn, quickOut, springFlip, stagger } from '../lib/motion/transitions';
   import DeviceOrb from '../components/DeviceOrb.svelte';
   import Button from '../components/Button.svelte';
@@ -13,6 +13,39 @@
   import Toggle from '../components/Toggle.svelte';
   import ConnectionSettings from '../components/ConnectionSettings.svelte';
   import type { WhoCanSend } from '../lib/engine/types';
+
+  type SettingsTab = 'general' | 'devices' | 'appearance' | 'network' | 'about';
+  const TABS: { id: SettingsTab; label: CopyKey; icon: string }[] = [
+    { id: 'general', label: 'settings.tab.general', icon: 'gear-six' },
+    { id: 'devices', label: 'settings.tab.devices', icon: 'devices' },
+    { id: 'appearance', label: 'settings.tab.appearance', icon: 'sparkle' },
+    { id: 'network', label: 'settings.tab.network', icon: 'globe-hemisphere-west' },
+    { id: 'about', label: 'settings.tab.about', icon: 'info' },
+  ];
+  let activeTab = $state<SettingsTab>('general');
+  let tabEls: (HTMLButtonElement | null)[] = [];
+
+  function onTabKey(e: KeyboardEvent, idx: number) {
+    let next = idx;
+    if (e.key === 'ArrowRight') next = (idx + 1) % TABS.length;
+    else if (e.key === 'ArrowLeft') next = (idx - 1 + TABS.length) % TABS.length;
+    else if (e.key === 'Home') next = 0;
+    else if (e.key === 'End') next = TABS.length - 1;
+    else return;
+    e.preventDefault();
+    const target = TABS[next];
+    if (target) {
+      activeTab = target.id;
+      tabEls[next]?.focus();
+    }
+  }
+
+  const AUTO_LIMIT_OPTIONS = [
+    { value: '0', label: t('settings.receive.autoLimit.unlimited') },
+    { value: String(50 * 1024 * 1024), label: '50 MB' },
+    { value: String(250 * 1024 * 1024), label: '250 MB' },
+    { value: String(1024 * 1024 * 1024), label: '1 GB' },
+  ];
 
   const nearbyUntrusted = $derived(app.devices.filter(canTrust));
   const trusted = $derived(app.devices.filter((d) => d.trusted));
@@ -98,7 +131,27 @@
     <h1>{t('settings.title')}</h1>
   </header>
 
-  <div class="sections">
+  <div class="tabs" role="tablist" aria-label={t('settings.title')}>
+    {#each TABS as tab, i (tab.id)}
+      <button
+        bind:this={tabEls[i]}
+        class="tab-pill"
+        class:active={activeTab === tab.id}
+        role="tab"
+        aria-selected={activeTab === tab.id}
+        tabindex={activeTab === tab.id ? 0 : -1}
+        data-testid="settings-tab-{tab.id}"
+        onclick={() => (activeTab = tab.id)}
+        onkeydown={(e) => onTabKey(e, i)}
+      >
+        <Icon name={tab.icon} size={15} weight={activeTab === tab.id ? 'fill' : 'duotone'} />
+        <span>{t(tab.label)}</span>
+      </button>
+    {/each}
+  </div>
+
+  <div class="sections" role="tabpanel">
+    {#if activeTab === 'general'}
     <section class="group" in:springIn={{ delay: stagger(0) }}>
       <h2>{t('settings.section.device')}</h2>
       <div class="card">
@@ -152,11 +205,66 @@
             </span>
           {/key}
         </div>
+        <div class="field col">
+          <span>{t('settings.receive.autoLimit')}</span>
+          <Segmented
+            label={t('settings.receive.autoLimit')}
+            testid="auto-accept-limit"
+            value={String(app.autoAcceptMaxBytes)}
+            onchange={(v) => void app.setAutoAcceptMaxBytes(Number(v))}
+            options={AUTO_LIMIT_OPTIONS}
+          />
+          <span class="hint">{t('settings.receive.autoLimit.hint')}</span>
+        </div>
       </div>
     </section>
 
-    <section class="group" in:springIn={{ delay: stagger(2) }}>
-      <h2>{t('settings.trusted.title')}</h2>
+    {#if app.native}
+      <section class="group" in:springIn={{ delay: stagger(2) }} data-testid="settings-desktop">
+        <h2>{t('settings.section.desktop')}</h2>
+        <div class="card">
+          {#if !fileMenu.sandboxed}
+            <Toggle
+              bind:checked={startAtLogin}
+              label={t('settings.desktop.startAtLogin')}
+              hint={t('settings.desktop.startAtLogin.hint')}
+              testid="start-at-login"
+              onchange={(on) => change(startAtLoginSetting, on, () => (startAtLogin = !on))}
+            />
+            <div class="sep"></div>
+          {/if}
+          <Toggle
+            bind:checked={keepRunning}
+            label={t('settings.desktop.keepRunning')}
+            hint={t('settings.desktop.keepRunning.hint')}
+            testid="keep-running"
+            onchange={(on) => change(keepRunningSetting, on, () => (keepRunning = !on))}
+          />
+          {#if fileMenu.manager}
+            <div class="sep"></div>
+            <Toggle
+              bind:checked={fileMenu.on}
+              label={t(fileMenu.manager === 'explorer' ? 'settings.desktop.fileMenu.explorer' : 'settings.desktop.fileMenu.files')}
+              hint={t(fileMenu.manager === 'explorer' ? 'settings.desktop.fileMenu.explorer.hint' : 'settings.desktop.fileMenu.files.hint')}
+              testid="file-menu"
+              onchange={(on) => change(fileMenuSetting, on, () => (fileMenu.on = !on))}
+            />
+          {/if}
+        </div>
+      </section>
+    {/if}
+    {/if}
+
+    {#if activeTab === 'devices'}
+    <section class="group" in:springIn={{ delay: stagger(0) }}>
+      <div class="group-bar">
+        <h2>{t('settings.trusted.title')}</h2>
+        {#if trusted.length > 0 && app.engine.syncCircle}
+          <Button variant="secondary" size="sm" icon="arrows-clockwise" testid="sync-circle" onclick={() => app.syncCircle()}>
+            {t('settings.circle.sync')}
+          </Button>
+        {/if}
+      </div>
       <div class="card">
         {#each trusted as d, i (d.id)}
           <div class="device" animate:springFlip out:quickOut={{ x: -24, y: 0 }} data-testid="trusted-{d.id}">
@@ -195,8 +303,10 @@
         </div>
       {/if}
     </section>
+    {/if}
 
-    <section class="group" in:springIn={{ delay: stagger(3) }}>
+    {#if activeTab === 'network'}
+    <section class="group" in:springIn={{ delay: stagger(0) }}>
       <h2>{t('settings.section.connection')}</h2>
       <div class="card lan">
         <Toggle
@@ -213,45 +323,27 @@
         <ConnectionSettings />
       </div>
     </section>
-
-    {#if app.native}
-      <section class="group" in:springIn={{ delay: stagger(4) }} data-testid="settings-desktop">
-        <h2>{t('settings.section.desktop')}</h2>
-        <div class="card">
-          {#if !fileMenu.sandboxed}
-            <Toggle
-              bind:checked={startAtLogin}
-              label={t('settings.desktop.startAtLogin')}
-              hint={t('settings.desktop.startAtLogin.hint')}
-              testid="start-at-login"
-              onchange={(on) => change(startAtLoginSetting, on, () => (startAtLogin = !on))}
-            />
-            <div class="sep"></div>
-          {/if}
-          <Toggle
-            bind:checked={keepRunning}
-            label={t('settings.desktop.keepRunning')}
-            hint={t('settings.desktop.keepRunning.hint')}
-            testid="keep-running"
-            onchange={(on) => change(keepRunningSetting, on, () => (keepRunning = !on))}
-          />
-          {#if fileMenu.manager}
-            <div class="sep"></div>
-            <Toggle
-              bind:checked={fileMenu.on}
-              label={t(fileMenu.manager === 'explorer' ? 'settings.desktop.fileMenu.explorer' : 'settings.desktop.fileMenu.files')}
-              hint={t(fileMenu.manager === 'explorer' ? 'settings.desktop.fileMenu.explorer.hint' : 'settings.desktop.fileMenu.files.hint')}
-              testid="file-menu"
-              onchange={(on) => change(fileMenuSetting, on, () => (fileMenu.on = !on))}
-            />
-          {/if}
-        </div>
-      </section>
     {/if}
 
-    <section class="group" in:springIn={{ delay: stagger(5) }}>
+    {#if activeTab === 'appearance'}
+    <section class="group" in:springIn={{ delay: stagger(0) }}>
       <h2>{t('settings.section.appearance')}</h2>
       <div class="card stack">
+        <div class="field col">
+          <span>{t('settings.stage.title')}</span>
+          <Segmented
+            label={t('settings.stage.title')}
+            testid="home-stage"
+            bind:value={prefs.homeStage}
+            onchange={() => prefs.save()}
+            options={[
+              { value: 'simple' as HomeStagePref, label: t('settings.stage.simple'), icon: 'lightning' },
+              { value: 'room' as HomeStagePref, label: t('settings.stage.room'), icon: 'moon' },
+            ]}
+          />
+          <span class="hint">{t('settings.stage.hint')}</span>
+        </div>
+        {#if prefs.homeStage === 'room'}
         <div class="field col">
           <span>{t('settings.room.title')}</span>
           <Segmented
@@ -264,8 +356,9 @@
               { value: 'girl', label: t('settings.room.girl') },
             ]}
           />
-          <span class="muted hint-small">{t('settings.room.note')}</span>
+          <span class="hint">{t('settings.room.note')}</span>
         </div>
+        {/if}
         <div class="field col">
           <span>{t('settings.appearance.theme')}</span>
           <Segmented
@@ -312,15 +405,17 @@
         </div>
       </div>
     </section>
+    {/if}
 
-    <section class="group" in:springIn={{ delay: stagger(6) }}>
+    {#if activeTab === 'about'}
+    <section class="group" in:springIn={{ delay: stagger(0) }}>
       <h2>{t('settings.about.title')}</h2>
       <div class="card">
-        <div class="field"><span>{t('settings.about.version', { version: app.version || '0.1.0' })}</span></div>
+        <div class="field"><span>{t('settings.about.version', { version: app.version || '2.0.0' })}</span></div>
         {#if app.update}
           <div class="sep"></div>
           {#if app.updateState.kind === 'downloading'}
-            {@const pct = app.updateState.totalBytes > 0 ? Math.min(99, Math.round((app.updateState.doneBytes / app.updateState.totalBytes) * 100)) : 0}
+            {@const pct = app.updateState.totalBytes > 0 ? Math.min(100, Math.round((app.updateState.doneBytes / app.updateState.totalBytes) * 100)) : 0}
             <div class="field update" data-testid="settings-update">
               <span>{t('update.downloading', { version: app.update.version, pct })}</span>
               <span class="muted tabular">{pct}%</span>
@@ -330,6 +425,10 @@
               <span>{t('update.ready', { version: app.update.version })}</span>
               <span class="update-go">{t('update.install')}<Icon name="caret-right" size={16} weight="bold" /></span>
             </button>
+          {:else if app.updateState.kind === 'installing'}
+            <div class="field update" data-testid="settings-update">
+              <span>{t('update.installing', { version: app.update.version })}</span>
+            </div>
           {:else if app.updateState.kind === 'failed'}
             <button class="field link update" onclick={() => app.startUpdate()} data-testid="settings-update" in:springIn={{ y: 6 }}>
               <span>{t('update.failed')}</span>
@@ -393,6 +492,7 @@
         </button>
       </div>
     </section>
+    {/if}
   </div>
 </section>
 
@@ -406,7 +506,54 @@
     display: flex;
     align-items: center;
     gap: var(--space-2);
-    margin: 0 0 var(--space-6) calc(var(--space-3) * -1);
+    margin: 0 0 var(--space-4) calc(var(--space-3) * -1);
+  }
+  .tabs {
+    display: flex;
+    gap: var(--space-2);
+    overflow-x: auto;
+    scrollbar-width: none;
+    padding: 2px 0 var(--space-5);
+  }
+  .tabs::-webkit-scrollbar {
+    display: none;
+  }
+  .tab-pill {
+    flex: none;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 8px 14px;
+    border: 1px solid var(--color-separator);
+    border-radius: var(--radius-full);
+    background: var(--color-surface);
+    color: var(--color-text-secondary);
+    font-size: var(--type-footnote-size);
+    font-weight: 600;
+    cursor: pointer;
+    transition: background-color var(--duration-fast) ease, color var(--duration-fast) ease, border-color var(--duration-fast) ease;
+  }
+  .tab-pill:hover {
+    color: var(--color-text-primary);
+  }
+  .tab-pill.active {
+    background: var(--color-accent);
+    border-color: var(--color-accent);
+    color: var(--color-on-accent);
+  }
+  .tab-pill:focus-visible {
+    outline: 2px solid var(--color-focus-ring);
+    outline-offset: 2px;
+  }
+  .group-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-3);
+    margin-bottom: var(--space-3);
+  }
+  .group-bar h2 {
+    margin: 0 0 0 var(--space-2);
   }
   h1 {
     font-size: var(--type-title1-size);

@@ -153,36 +153,12 @@ class Background(private val context: Context, private val app: AppState, privat
     private var lastStatus: TransferStatus? = null
     private val postedRequests = mutableSetOf<String>()
     private val finished = mutableSetOf<String>()
+    /** Device IDs whose text/link request was accepted from a notification in the background. */
+    private val notificationAcceptedDevices = mutableSetOf<String>()
 
-    private var screenOn: Boolean =
-        (context.applicationContext.getSystemService(Context.POWER_SERVICE) as? PowerManager)?.isInteractive ?: true
-
-    init {
-        val filter = IntentFilter().apply {
-            addAction(Intent.ACTION_SCREEN_ON)
-            addAction(Intent.ACTION_SCREEN_OFF)
-        }
-        runCatching {
-            ContextCompat.registerReceiver(
-                context.applicationContext,
-                object : BroadcastReceiver() {
-                    override fun onReceive(ctx: Context?, intent: Intent?) {
-                        when (intent?.action) {
-                            Intent.ACTION_SCREEN_ON -> {
-                                screenOn = true
-                                updateMulticast()
-                            }
-                            Intent.ACTION_SCREEN_OFF -> {
-                                screenOn = false
-                                updateMulticast()
-                            }
-                        }
-                    }
-                },
-                filter,
-                ContextCompat.RECEIVER_NOT_EXPORTED,
-            )
-        }
+    fun markAcceptedFromNotification(requestId: String) {
+        val req = app.requests.find { it.id == requestId } ?: return
+        if (req.text != null) notificationAcceptedDevices += req.deviceId
     }
 
     private val multicast: WifiManager.MulticastLock? by lazy {
@@ -238,9 +214,13 @@ class Background(private val context: Context, private val app: AppState, privat
             if (paths.isNotEmpty()) MediaScannerConnection.scanFile(context, paths.toTypedArray(), null, null)
         }
         if (foreground) return
-        // Text: copied straight away from your own devices; from anyone else it was accepted on screen.
+        // Text: auto-accepted from your own devices, OR manually accepted from a notification.
         if (tr.text != null) {
-            if (app.device(tr.deviceId)?.autoAccept == true) notifier.showCopied(tr, app.deviceName(tr.deviceId))
+            val fromNotif = notificationAcceptedDevices.remove(tr.deviceId)
+            if (fromNotif) app.clipboard(tr.text)
+            if (fromNotif || app.device(tr.deviceId)?.autoAccept == true) {
+                notifier.showCopied(tr, app.deviceName(tr.deviceId))
+            }
         } else notifier.showReceived(tr, app.deviceName(tr.deviceId))
     }
 
@@ -298,6 +278,7 @@ class Background(private val context: Context, private val app: AppState, privat
             }
             updateMulticast()
         }
+        TransferService.instance?.syncTransferLocks(active.isNotEmpty())
         // Progress moves many times a second; the notification follows once a second, or at once
         // when the state changes (paused, resumed).
         val now = SystemClock.elapsedRealtime()
@@ -310,12 +291,12 @@ class Background(private val context: Context, private val app: AppState, privat
     }
 
     /**
-     * Phones drop multicast packets to save power unless an app holds this lock. Hold it while the
-     * app is on screen, woken/ready to receive, moving files, or Always Ready with the screen on.
-     * Released when the screen turns off with no transfer or wake window active to save battery.
+     * Phones drop multicast packets to save power unless an app holds this lock. Hold it ONLY while
+     * the app is on screen, explicitly woken/ready to receive, or actively transferring files.
+     * Released whenever backgrounded and idle to minimize battery drain.
      */
     private fun updateMulticast() {
-        val want = foreground || ready || (alwaysRunning && screenOn) || app.activeTransfers.isNotEmpty()
+        val want = foreground || ready || app.activeTransfers.isNotEmpty()
         val lock = multicast ?: return
         runCatching {
             if (want && !lock.isHeld) lock.acquire() else if (!want && lock.isHeld) lock.release()

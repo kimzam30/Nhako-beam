@@ -19,7 +19,7 @@
   import CodeInput from './CodeInput.svelte';
   import ConnectionBadge from './ConnectionBadge.svelte';
   import DeviceOrb from './DeviceOrb.svelte';
-  import Mascot3D from './Mascot3D.svelte';
+  import PixelBolt from './PixelBolt.svelte';
   import FileStack from './FileStack.svelte';
   import Previews from './Previews.svelte';
   import Icon from './Icon.svelte';
@@ -312,20 +312,25 @@
 {/snippet}
 
 {#if app.sheet?.kind === 'devices'}
+  {@const isRoom = prefs.homeStage === 'room'}
   <Sheet title={t('home.devices')} onclose={close} testid="sheet-devices">
-    <p class="muted devnote">{t('devices.note', { max: devMax })}</p>
-    <p class="devcount" class:nudge={devNudge}>{t('devices.picked', { n: devLayout.room.length, max: Math.min(devMax, app.devices.length) })}</p>
+    {#if isRoom}
+      <p class="muted devnote">{t('devices.note', { max: devMax })}</p>
+      <p class="devcount" class:nudge={devNudge}>{t('devices.picked', { n: devLayout.room.length, max: Math.min(devMax, app.devices.length) })}</p>
+    {/if}
     {#each roomOrder(app.devices) as d (d.id)}
       {@const usable = d.reachable || d.wakeable}
-      {@const inRoom = devLayout.room.some((q) => q.device.id === d.id)}
+      {@const inRoom = isRoom && devLayout.room.some((q) => q.device.id === d.id)}
       <div class="devrow">
         <button class="devmain" disabled={!usable} data-testid="devices-send-{d.id}" onclick={() => devicesSend(d.id)}>
           <span class="devicon"><Icon name={devIcon[d.kind] ?? 'laptop'} size={22} /></span>
           <span class="devtext"><strong>{d.name}</strong><small class="muted">{t(d.reachable ? 'devices.ready' : d.wakeable ? 'home.orb.asleep' : 'home.orb.offline')}</small></span>
         </button>
-        <button class="devtick" class:on={inRoom} role="checkbox" aria-checked={inRoom} aria-label={t('devices.keep', { device: d.name })} data-testid="devices-tick-{d.id}" onclick={() => devicesTick(d.id)}>
-          <span><Icon name="check" size={17} weight="bold" /></span>
-        </button>
+        {#if isRoom}
+          <button class="devtick" class:on={inRoom} role="checkbox" aria-checked={inRoom} aria-label={t('devices.keep', { device: d.name })} data-testid="devices-tick-{d.id}" onclick={() => devicesTick(d.id)}>
+            <span><Icon name="check" size={17} weight="bold" /></span>
+          </button>
+        {/if}
       </div>
     {/each}
   </Sheet>
@@ -404,8 +409,7 @@
 {:else if app.sheet?.kind === 'paired' && pairedDevice}
   <Sheet title={t(app.sheet.via === 'nearby' ? 'code.matched.nearby' : 'code.matched', { device: pairedDevice.name })} onclose={() => finishPairing(false)} testid="sheet-paired">
     <div class="meet">
-      <!-- Two bolts, yours and theirs, lean in and hop: they've met. -->
-      <Mascot3D mood="happy" pair height={150} width={300} label={t('code.matched', { device: pairedDevice.name })} testid="paired-bolt" />
+      <PixelBolt size={96} intro label={t('code.matched', { device: pairedDevice.name })} testid="paired-bolt" />
     </div>
     <div class="verify">
       <span class="muted">{t('code.matched.verify')}</span>
@@ -697,7 +701,7 @@
         full
         testid="confirm-remove"
         onclick={() => {
-          app.engine.setTrusted(removing.id, false);
+          app.revokeDevice(removing.id);
           app.sheet = null;
         }}>{t('settings.trusted.remove')}</Button
       >

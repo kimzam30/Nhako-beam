@@ -23,10 +23,11 @@
     onfiles: () => void;
     onfolder: () => void;
     onpick: (deviceId: string) => void;
+    onchoose?: () => void;
     above?: Snippet;
   }
 
-  let { staging, bubbles, away = $bindable(0), shown = $bindable(0), onfiles, onfolder, onpick, above }: Props = $props();
+  let { staging, bubbles, away = $bindable(0), shown = $bindable(0), onfiles, onfolder, onpick, onchoose, above }: Props = $props();
 
   const kindIcon: Record<string, string> = { laptop: 'laptop', desktop: 'desktop-tower', phone: 'device-mobile', tablet: 'device-tablet' };
   let tray: HTMLElement | undefined = $state();
@@ -126,7 +127,7 @@
     if (e.pointerType === 'mouse' && e.button !== 0) return;
     // The lower part of the room counts too, so a closed panel is easy to bring back.
     const onTray = !!el.closest('[data-panel]');
-    const inRoom = !!el.closest('[data-testid="radar"]') && !el.closest('button') && e.clientY > innerHeight * 0.55;
+    const inRoom = !!el.closest('[data-testid="radar"]:not([data-stage="simple"])') && !el.closest('button') && e.clientY > innerHeight * 0.55;
     if ((!onTray && !inRoom) || app.sheet || app.drag || el.closest('[data-testid="staged-stack"]')) return;
     const caught = running;
     cancelAnimationFrame(raf);
@@ -229,7 +230,7 @@
 
 <svelte:window onpointerdown={down} onpointermove={move} onpointerup={up} onpointercancel={up} />
 
-<div class="panel" bind:this={tray} data-panel data-testid="home-panel" data-open={open}>
+<div class="panel" class:simple={prefs.homeStage === 'simple'} bind:this={tray} data-panel data-testid="home-panel" data-open={open}>
   {@render above?.()}
   <button class="handle" data-handle aria-expanded={open} aria-label={t('home.panel')} data-testid="panel-handle" onkeydown={key}><span></span></button>
   <div class="stack">
@@ -237,7 +238,7 @@
       <div class="row1">
         <div class="rv main">
           {#if staging}
-            <Button size="lg" icon="paper-plane-tilt" iconWeight="fill" testid="choose-device" onclick={() => (app.sheet = { kind: 'send' })}>{t('send.choose.title')}…</Button>
+            <Button size="lg" icon="paper-plane-tilt" iconWeight="fill" testid="choose-device" onclick={() => (onchoose ? onchoose() : (app.sheet = { kind: 'send' }))}>{t('send.choose.title')}…</Button>
           {:else}
             <Button size="lg" icon="paper-plane-tilt" iconWeight="fill" testid="send-files" onclick={onfiles}>
               {app.isAndroid ? t('home.action.sendFiles') : t('home.action.chooseFiles')}
@@ -306,6 +307,13 @@
   .handle:hover span {
     width: 56px;
     background: #fff;
+  }
+  .panel.simple .handle span {
+    background: color-mix(in srgb, var(--color-text-tertiary) 55%, transparent);
+    box-shadow: none;
+  }
+  .panel.simple .handle:hover span {
+    background: var(--color-text-secondary);
   }
   .stack {
     position: relative;

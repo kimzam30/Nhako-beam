@@ -1,9 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Status bar icon: the brand bolt, white only (the system tints it). -->
+<!-- Clean star-free status bar notification icon: pixel bolt, white only (system tints it). -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
-    android:width="24dp" android:height="24dp"
-    android:viewportWidth="640" android:viewportHeight="640">
-    <group android:translateX="-192" android:translateY="-192">
-        <path android:fillColor="#FFFFFF" android:strokeColor="#FFFFFF" android:strokeWidth="12" android:strokeLineJoin="round" android:pathData="M648.8,220 L776.8,288.8 L592.8,472.8 L704.8,504.8 L247.2,804 L448.8,564 L336.8,532 Z" />
-    </group>
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M9,2h9v2h-1v2h-1v2h-1v2h4v2h-1v2h-1v2h-1v2h-1v2h-1v2h-2v-3h1v-3h1v-2H6v-2h1V9h1V6h1V4z" />
 </vector>

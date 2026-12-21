@@ -6,7 +6,7 @@ use std::{
     path::{Path, PathBuf},
     sync::{
         Mutex,
-        atomic::{AtomicBool, Ordering},
+        atomic::{AtomicBool, AtomicUsize, Ordering},
     },
 };
 
@@ -146,7 +146,7 @@ fn pull_in(at: i32, len: i32, start: i32, end: i32) -> i32 {
 }
 
 pub fn build_tray<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
-    let open = MenuItem::with_id(app, "open", "Open Nhako Beam", true, None::<&str>)?;
+    let open = MenuItem::with_id(app, "open", "Open Beam", true, None::<&str>)?;
     let quit = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
     let menu = if cfg!(windows) {
         Menu::with_items(app, &[&open, &PredefinedMenuItem::separator(app)?, &quit])?
@@ -156,7 +156,7 @@ pub fn build_tray<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
         Menu::with_items(app, &[&quick, &open, &PredefinedMenuItem::separator(app)?, &quit])?
     };
     let mut tray = TrayIconBuilder::with_id("main")
-        .tooltip("Nhako Beam")
+        .tooltip("Beam")
         .menu(&menu)
         .show_menu_on_left_click(false)
         .on_menu_event(|app, event| match event.id.as_ref() {
@@ -205,7 +205,15 @@ pub fn on_window_event<R: Runtime>(window: &Window<R>, event: &WindowEvent) {
         if matches!(event, WindowEvent::Focused(false)) {
             let _ = window.hide();
             window.state::<Host>().sync_foreground(window.app_handle());
+            popover::schedule_popover_destroy(window.app_handle().clone());
         } else if matches!(event, WindowEvent::Focused(true)) {
+            window.state::<Host>().sync_foreground(window.app_handle());
+        }
+        return;
+    }
+    if window.label() == popover::INCOMING_LABEL {
+        // Incoming auto-popup stays visible while active (does not hide on blur).
+        if matches!(event, WindowEvent::Destroyed) {
             window.state::<Host>().sync_foreground(window.app_handle());
         }
         return;
@@ -230,7 +238,7 @@ pub fn on_window_event<R: Runtime>(window: &Window<R>, event: &WindowEvent) {
         shell.save();
         notify(
             app,
-            "Nhako Beam is still running",
+            "Beam is still running",
             "Devices can still send you files. To quit, use Quit in the tray menu.",
         );
     }
@@ -247,18 +255,22 @@ pub fn quit_app<R: Runtime>(app: AppHandle<R>) {
     });
 }
 
-/// The main window or the tray popover is open (not hidden or minimized).
+/// The main window, tray popover, or incoming popup is open (not hidden or minimized).
 pub fn on_screen<R: Runtime>(app: &AppHandle<R>) -> bool {
-    ["main", popover::LABEL]
+    ["main", popover::LABEL, popover::INCOMING_LABEL]
         .iter()
         .filter_map(|l| app.get_webview_window(l))
         .any(|w| w.is_visible().unwrap_or(false) && !w.is_minimized().unwrap_or(false))
 }
 
-fn looking<R: Runtime>(app: &AppHandle<R>) -> bool {
+pub(crate) fn looking<R: Runtime>(app: &AppHandle<R>) -> bool {
     app.get_webview_window("main")
         .is_some_and(|w| w.is_visible().unwrap_or(false) && w.is_focused().unwrap_or(false) && !w.is_minimized().unwrap_or(false))
 }
+
+/// Cap concurrent OS notification waiter threads so bursts cannot exhaust OS threads.
+const MAX_NOTIFY_THREADS: usize = 8;
+static ACTIVE_NOTIFY_THREADS: AtomicUsize = AtomicUsize::new(0);
 
 /// A notification with buttons, unless the window is open and focused. `on_action` gets the
 /// button's id, or `default` when the notification itself is clicked (Linux). It waits on its own
@@ -276,8 +288,8 @@ pub fn notify_with_actions<R: Runtime>(
     #[cfg(any(windows, target_os = "linux"))]
     {
         let mut n = notify_rust::Notification::new();
-        n.appname("Nhako Beam").summary(title).body(body).auto_icon();
-        // The window plays Nhako Beam's own sound for it (sound.rs), so the desktop stays quiet.
+        n.appname("Beam").summary(title).body(body).auto_icon();
+        // The window plays Beam's own sound for it (sound.rs), so the desktop stays quiet.
         // Windows toasts are already silent without a sound name.
         #[cfg(target_os = "linux")]
         n.hint(notify_rust::Hint::SuppressSound(true));
@@ -285,15 +297,29 @@ pub fn notify_with_actions<R: Runtime>(
             n.action(id, label);
         }
         // Clicking the notification itself (Linux; Windows has no separate event for it).
-        n.action("default", "Open Nhako Beam");
+        n.action("default", "Open Beam");
         #[cfg(windows)]
         if installed() {
             n.app_id(&app.config().identifier);
         }
+        if ACTIVE_NOTIFY_THREADS.fetch_add(1, Ordering::AcqRel) >= MAX_NOTIFY_THREADS {
+            ACTIVE_NOTIFY_THREADS.fetch_sub(1, Ordering::AcqRel);
+            notify(app, title, body);
+            return;
+        }
         let app = app.clone();
-        std::thread::spawn(move || match n.show() {
-            Ok(handle) => handle.wait_for_action(|action| on_action(&app, action)),
-            Err(e) => warn!("couldn't show a notification: {e}"),
+        std::thread::spawn(move || {
+            struct Guard;
+            impl Drop for Guard {
+                fn drop(&mut self) {
+                    ACTIVE_NOTIFY_THREADS.fetch_sub(1, Ordering::AcqRel);
+                }
+            }
+            let _guard = Guard;
+            match n.show() {
+                Ok(handle) => handle.wait_for_action(|action| on_action(&app, action)),
+                Err(e) => warn!("couldn't show a notification: {e}"),
+            }
         });
     }
     #[cfg(not(any(windows, target_os = "linux")))]
@@ -329,7 +355,11 @@ impl Shell {
             if q.1 != label {
                 q.0.clear();
             }
-            q.0.extend(paths);
+            for p in paths {
+                if !q.0.contains(&p) {
+                    q.0.push(p);
+                }
+            }
             q.1 = label;
         }
         let _ = app.emit_to(label, SEND_EVENT, ());

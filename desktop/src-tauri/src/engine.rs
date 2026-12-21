@@ -127,7 +127,7 @@ impl Host {
     }
 
     fn engine(&self) -> Result<Engine, String> {
-        self.running().ok_or_else(|| "Nhako Beam is still starting. Try again in a moment.".to_string())
+        self.running().ok_or_else(|| "Beam is still starting. Try again in a moment.".to_string())
     }
 
     /// The saved settings, read straight from disk while the engine isn't running (during onboarding).
@@ -231,10 +231,13 @@ fn notify(app: &AppHandle, engine: &Engine, event: &EngineEvent, notified: &mut 
     };
     match event {
         EngineEvent::Incoming { request } => {
+            if crate::popover::show_incoming(app, true) {
+                return;
+            }
             let id = request.id.clone();
             let body = match &request.text {
                 Some(t) => preview(t),
-                None => "Accept to save it in your Nhako Beam folder.".into(),
+                None => "Accept to save it in your Beam folder.".into(),
             };
             shell::notify_with_actions(
                 app,
@@ -243,6 +246,16 @@ fn notify(app: &AppHandle, engine: &Engine, event: &EngineEvent, notified: &mut 
                 &[("accept", "Accept"), ("decline", "Decline")],
                 move |app, action| answer_from_notification(app, &id, action),
             );
+        }
+        EngineEvent::Transfer { transfer }
+            if transfer.direction == TransferDirection::Receive
+                && matches!(transfer.status, TransferStatus::Connecting | TransferStatus::Transferring)
+                && notified.insert(format!("popup-{}", transfer.id)) =>
+        {
+            let auto = engine.devices().iter().any(|d| d.id == transfer.device_id && d.auto_accept);
+            if auto {
+                crate::popover::show_incoming(app, false);
+            }
         }
         // Text from your own devices with "Accept files automatically" on goes straight to the
         // clipboard; the window shows the same toast when it's open. Text you accepted on a card
@@ -306,7 +319,7 @@ fn notify(app: &AppHandle, engine: &Engine, event: &EngineEvent, notified: &mut 
             shell::notify_with_actions(
                 app,
                 &format!("{} wants to add this computer to its devices", name(&request.device_id)),
-                "Open Nhako Beam to check that both screens show the same code.",
+                "Open Beam to check that both screens show the same code.",
                 &[],
                 |app, action| {
                     if action == "default" {
@@ -327,7 +340,7 @@ fn notify(app: &AppHandle, engine: &Engine, event: &EngineEvent, notified: &mut 
             shell::notify_with_actions(
                 app,
                 &format!("Got {what} from {}", name(&transfer.device_id)),
-                "Saved to your Nhako Beam folder.",
+                "Saved to your Beam folder.",
                 &[("open", "Open"), ("reveal", "Show in folder")],
                 move |app, action| match action {
                     "open" | "reveal" => {
@@ -978,6 +991,35 @@ pub async fn set_trusted(host: State<'_, Host>, device_id: String, trusted: bool
 pub async fn set_auto_accept(host: State<'_, Host>, device_id: String, on: bool) -> Result<(), String> {
     host.engine()?.set_auto_accept(&device_id, on);
     Ok(())
+}
+
+#[tauri::command]
+pub async fn revoke_device(host: State<'_, Host>, device_id: String) -> Result<(), String> {
+    host.engine()?.revoke_device(&device_id);
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn sync_circle(host: State<'_, Host>) -> Result<(), String> {
+    host.engine()?.sync_circle();
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn get_auto_accept_max_bytes(host: State<'_, Host>) -> Result<u64, String> {
+    host.settings(|e| e.auto_accept_max_bytes(), |s| Ok(s.state.auto_accept_max_bytes)).await
+}
+
+#[tauri::command]
+pub async fn set_auto_accept_max_bytes(host: State<'_, Host>, bytes: u64) -> Result<(), String> {
+    host.settings(
+        |e| e.set_auto_accept_max_bytes(bytes),
+        |s| {
+            s.state.auto_accept_max_bytes = bytes;
+            s.save().map_err(|e| e.to_string())
+        },
+    )
+    .await
 }
 
 #[tauri::command]

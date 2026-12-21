@@ -27,18 +27,18 @@ import java.io.File
 class ActivityPlatform(private val activity: ComponentActivity, private val app: AppState) : PlatformHooks {
     // Registered when the activity is created, as Android requires.
     private val picker = activity.registerForActivityResult(ActivityResultContracts.GetMultipleContents()) { uris ->
-        if (uris.isEmpty()) app.pickTarget = null else app.stageUris(uris.map { it.toString() })
+        if (uris.isEmpty()) app.clearPickTargets() else app.stageUris(uris.map { it.toString() })
     }
 
     private val folderPicker = activity.registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { tree ->
-        if (tree == null) app.pickTarget = null else app.stageFolder(tree.toString())
+        if (tree == null) app.clearPickTargets() else app.stageFolder(tree.toString())
     }
 
     override fun pickFolder() {
         try {
             folderPicker.launch(null)
         } catch (e: ActivityNotFoundException) {
-            app.pickTarget = null
+            app.clearPickTargets()
             app.toast(t("send.failed"), ToastTone.Danger)
         }
     }
@@ -74,7 +74,7 @@ class ActivityPlatform(private val activity: ComponentActivity, private val app:
         try {
             picker.launch("*/*")
         } catch (e: ActivityNotFoundException) {
-            app.pickTarget = null
+            app.clearPickTargets()
             app.toast(t("send.failed"), ToastTone.Danger)
         }
     }

@@ -1,0 +1,668 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Beam v2.0.0 Draft 01 - Icon, Splash, Desktop Popup & Notifications</title>
+<style>
+  :root {
+    --brand-blue: #2F8FFF;
+    --brand-navy: #1A6FE0;
+    --brand-yellow: #FFD23F;
+    --bg: #F4F5F7;
+    --surface: #FFFFFF;
+    --surface-2: #ECEEF2;
+    --border: rgba(18, 20, 24, 0.10);
+    --text: #121418;
+    --text-2: #545B69;
+    --text-3: #838B99;
+    --green: #16A34A;
+    --green-bg: rgba(22, 163, 74, 0.12);
+    --amber: #D97706;
+    --amber-bg: rgba(217, 119, 6, 0.12);
+    --red: #DC2626;
+    --red-bg: rgba(220, 38, 38, 0.10);
+    --blue-bg: rgba(47, 143, 255, 0.12);
+    --shadow: 0 12px 32px rgba(10, 16, 32, 0.10), 0 2px 6px rgba(10, 16, 32, 0.05);
+    --font: "Inter", "Segoe UI", system-ui, -apple-system, Roboto, sans-serif;
+    --mono: "JetBrains Mono", ui-monospace, Consolas, monospace;
+  }
+  [data-theme="dark"] {
+    --bg: #0E1117;
+    --surface: #161B24;
+    --surface-2: #1F2633;
+    --border: rgba(255, 255, 255, 0.09);
+    --text: #F2F5FA;
+    --text-2: #9BA4B5;
+    --text-3: #6C7689;
+    --shadow: 0 16px 40px rgba(0, 0, 0, 0.45), 0 2px 8px rgba(0, 0, 0, 0.30);
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: var(--font);
+    background: var(--bg);
+    color: var(--text);
+    line-height: 1.45;
+    padding-bottom: 64px;
+    transition: background 180ms ease, color 180ms ease;
+  }
+  .topbar {
+    position: sticky; top: 0; z-index: 40;
+    background: var(--surface);
+    border-bottom: 1px solid var(--border);
+    padding: 14px 24px;
+    display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap;
+  }
+  .topbar-left { display: flex; align-items: center; gap: 12px; }
+  .badge {
+    font-size: 11px; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase;
+    padding: 3px 8px; border-radius: 999px; background: var(--blue-bg); color: var(--brand-blue);
+  }
+  .topbar h1 { font-size: 16px; font-weight: 700; letter-spacing: -0.015em; }
+  .topbar-sub { font-size: 13px; color: var(--text-2); }
+  .controls { display: flex; gap: 8px; align-items: center; }
+  .btn {
+    border: 1px solid var(--border);
+    background: var(--surface-2);
+    color: var(--text);
+    font: inherit; font-size: 13px; font-weight: 600;
+    padding: 7px 13px; border-radius: 10px; cursor: pointer;
+    transition: transform 120ms ease, background 120ms ease;
+  }
+  .btn:hover { filter: brightness(0.96); }
+  .btn:active { transform: scale(0.97); }
+  .btn.primary { background: var(--brand-blue); color: #fff; border-color: transparent; }
+  .btn.danger { background: var(--red-bg); color: var(--red); border-color: transparent; }
+
+  .wrap { max-width: 1180px; margin: 0 auto; padding: 28px 24px 0; display: grid; gap: 32px; }
+  .section {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 20px;
+    padding: 24px;
+  }
+  .section-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; margin-bottom: 20px; flex-wrap: wrap; }
+  .section h2 { font-size: 19px; font-weight: 700; letter-spacing: -0.015em; }
+  .section p.desc { font-size: 13.5px; color: var(--text-2); margin-top: 4px; max-width: 700px; }
+
+  /* Icon comparison */
+  .icon-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 18px; }
+  .card-box {
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    padding: 18px;
+    display: flex; flex-direction: column; align-items: center; gap: 12px; text-align: center;
+  }
+  .card-box .label { font-size: 13px; font-weight: 600; }
+  .card-box .hint { font-size: 12px; color: var(--text-2); }
+
+  .sizes-row {
+    display: flex; align-items: flex-end; justify-content: center; gap: 20px; flex-wrap: wrap;
+    padding: 18px; background: var(--bg); border: 1px solid var(--border); border-radius: 16px; margin-top: 16px;
+  }
+  .size-item { display: flex; flex-direction: column; align-items: center; gap: 8px; }
+  .size-item span { font-family: var(--mono); font-size: 11px; color: var(--text-2); }
+
+  .adaptive-row {
+    display: flex; align-items: center; justify-content: center; gap: 20px; flex-wrap: wrap;
+    margin-top: 16px; padding: 18px; background: var(--bg); border: 1px solid var(--border); border-radius: 16px;
+  }
+  .mask-wrap { display: flex; flex-direction: column; align-items: center; gap: 8px; }
+  .mask-wrap span { font-size: 12px; color: var(--text-2); }
+  .adaptive-slot {
+    width: 72px; height: 72px; overflow: hidden; display: grid; place-items: center;
+    box-shadow: 0 4px 12px rgba(0,0,0,0.16);
+  }
+  .mask-circle { border-radius: 50%; }
+  .mask-squircle { border-radius: 22px; }
+  .mask-rounded { border-radius: 14px; }
+  .mask-teardrop { border-radius: 50% 50% 10px 50%; }
+  .mask-mono { border-radius: 50%; background: #D7E8FF; }
+  [data-theme="dark"] .mask-mono { background: #1E3354; }
+
+  /* Splash screen */
+  .splash-grid { display: grid; grid-template-columns: 320px 1fr; gap: 20px; align-items: stretch; }
+  @media (max-width: 820px) { .splash-grid { grid-template-columns: 1fr; } }
+  .splash-stage {
+    background: #2F8FFF;
+    border-radius: 20px;
+    min-height: 280px;
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px;
+    color: #fff; position: relative; overflow: hidden;
+  }
+  .splash-stage.phone { min-height: 360px; border-radius: 32px; border: 6px solid #121418; }
+  .splash-bolt {
+    width: 96px; height: 96px;
+    transform-origin: center bottom;
+  }
+  .splash-stage.playing .splash-bolt {
+    animation: boltPop 680ms cubic-bezier(0.34, 1.45, 0.64, 1) forwards;
+  }
+  .splash-wordmark { text-align: center; opacity: 1; }
+  .splash-stage.playing .splash-wordmark {
+    animation: wordFade 520ms 160ms ease both;
+  }
+  .splash-wordmark .name { font-size: 26px; font-weight: 800; letter-spacing: -0.025em; }
+  .splash-wordmark .by { font-size: 13px; font-weight: 500; opacity: 0.86; margin-top: 2px; }
+  @keyframes boltPop {
+    0% { opacity: 0; transform: translateY(22px) scale(0.72); }
+    55% { opacity: 1; transform: translateY(-6px) scale(1.06); }
+    100% { opacity: 1; transform: translateY(0) scale(1); }
+  }
+  @keyframes wordFade {
+    0% { opacity: 0; transform: translateY(8px); }
+    100% { opacity: 1; transform: translateY(0); }
+  }
+
+  /* Desktop Auto-Popup */
+  .desktop-stage {
+    background: linear-gradient(135deg, #1E293B 0%, #0F172A 100%);
+    border-radius: 18px;
+    padding: 24px;
+    min-height: 320px;
+    position: relative;
+    display: flex; flex-direction: column; justify-content: space-between;
+    overflow: hidden;
+  }
+  .desktop-hint { color: rgba(255,255,255,0.65); font-size: 12.5px; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; }
+  .popup-tabs { display: flex; gap: 6px; flex-wrap: wrap; }
+  .pill-btn {
+    border: 1px solid rgba(255,255,255,0.18); background: rgba(255,255,255,0.08); color: #fff;
+    font: inherit; font-size: 12px; font-weight: 600; padding: 6px 11px; border-radius: 999px; cursor: pointer;
+  }
+  .pill-btn.active { background: var(--brand-blue); border-color: transparent; }
+
+  .popup-wrap { display: flex; justify-content: flex-end; align-items: flex-end; margin-top: 20px; }
+  .popup-card {
+    width: 372px; max-width: 100%;
+    background: var(--surface);
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: 18px;
+    box-shadow: var(--shadow);
+    padding: 16px;
+    animation: popUp 220ms cubic-bezier(0.2, 0, 0, 1);
+  }
+  @keyframes popUp {
+    from { opacity: 0; transform: translateY(14px) scale(0.97); }
+    to { opacity: 1; transform: translateY(0) scale(1); }
+  }
+  .popup-top { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 12px; }
+  .sender-row { display: flex; align-items: center; gap: 10px; }
+  .avatar-dot {
+    width: 34px; height: 34px; border-radius: 10px; background: var(--blue-bg); color: var(--brand-blue);
+    display: grid; place-items: center; font-weight: 700; font-size: 15px;
+  }
+  .sender-name { font-size: 14px; font-weight: 700; }
+  .sender-sub { font-size: 12px; color: var(--text-2); }
+  .route-pill {
+    font-size: 11px; font-weight: 600; padding: 3px 8px; border-radius: 999px;
+    background: var(--green-bg); color: var(--green);
+  }
+  .route-pill.relay { background: var(--blue-bg); color: var(--brand-blue); }
+
+  .thumb-strip { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 12px; }
+  .thumb-box {
+    height: 76px; border-radius: 10px; overflow: hidden; position: relative;
+    display: flex; align-items: flex-end; padding: 6px; color: #fff; font-size: 11px; font-weight: 600;
+  }
+  .thumb-1 { background: linear-gradient(135deg, #2563EB, #38BDF8); }
+  .thumb-2 { background: linear-gradient(135deg, #F59E0B, #EF4444); }
+  .thumb-3 { background: linear-gradient(135deg, #10B981, #0EA5E9); }
+
+  .text-preview {
+    background: var(--surface-2); border-radius: 10px; padding: 10px 12px;
+    font-family: var(--mono); font-size: 12px; color: var(--text); margin-bottom: 12px;
+    word-break: break-all;
+  }
+  .file-meta { font-size: 12.5px; color: var(--text-2); margin-bottom: 12px; display: flex; justify-content: space-between; }
+  .popup-actions { display: flex; gap: 8px; }
+  .popup-actions .btn { flex: 1; text-align: center; padding: 9px 10px; }
+
+  .progress-track { height: 8px; border-radius: 999px; background: var(--surface-2); overflow: hidden; margin: 10px 0 8px; }
+  .progress-fill { height: 100%; background: var(--brand-blue); border-radius: 999px; transition: width 180ms ease; }
+  .progress-meta { display: flex; justify-content: space-between; font-size: 12px; color: var(--text-2); font-family: var(--mono); margin-bottom: 12px; }
+
+  /* Mobile & Tablet Notifications */
+  .notif-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(310px, 1fr)); gap: 16px; }
+  .android-notif {
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 22px;
+    padding: 14px 16px;
+    display: flex; flex-direction: column; gap: 10px;
+  }
+  .notif-head { display: flex; align-items: center; justify-content: space-between; font-size: 12px; color: var(--text-2); }
+  .notif-app { display: flex; align-items: center; gap: 7px; font-weight: 600; color: var(--text); }
+  .notif-body { display: flex; gap: 12px; align-items: flex-start; justify-content: space-between; }
+  .notif-title { font-size: 14.5px; font-weight: 700; }
+  .notif-text { font-size: 13px; color: var(--text-2); margin-top: 2px; }
+  .notif-thumb {
+    width: 48px; height: 48px; border-radius: 10px; flex-shrink: 0;
+    background: linear-gradient(135deg, #2563EB, #38BDF8);
+    display: grid; place-items: center; color: #fff; font-size: 11px; font-weight: 700;
+  }
+  .notif-actions { display: flex; gap: 8px; padding-top: 2px; }
+  .notif-action {
+    border: none; background: transparent; color: var(--brand-blue);
+    font: inherit; font-size: 13px; font-weight: 700; padding: 6px 12px; border-radius: 999px; cursor: pointer;
+  }
+  .notif-action.pill { background: var(--blue-bg); }
+  .notif-action.muted { color: var(--text-2); }
+  .notif-action:hover { filter: brightness(0.92); }
+</style>
+</head>
+<body>
+
+<header class="topbar">
+  <div class="topbar-left">
+    <span class="badge">Draft 01 / 02</span>
+    <div>
+      <h1>Beam by Nhako (v2.0.0) - Icon, Splash, Popup & Notifications</h1>
+      <div class="topbar-sub">Clean star-free icon, lightweight animated pixel-bolt splash, Desktop auto-popup, and Android quick-action notifications</div>
+    </div>
+  </div>
+  <div class="controls">
+    <button class="btn" onclick="toggleTheme()">Toggle Light / Dark</button>
+    <a class="btn primary" href="v2-02-simple-theme-all-devices.html" style="text-decoration:none">Open Draft 02: Simple Theme</a>
+  </div>
+</header>
+
+<main class="wrap">
+  <!-- 1. STAR-FREE ICON -->
+  <section class="section">
+    <div class="section-head">
+      <div>
+        <h2>1. Clean Star-Free App Icon & Notification Icon</h2>
+        <p class="desc">Removes all 9 stars and sparkle dots from the Concept A1 squircle (and double-layered stars from Android foreground/monochrome layers). Keeps the optically centered smiling pixel bolt and liquid-glass depth, plus a crisp flat micro-bolt at 32px and under.</p>
+      </div>
+    </div>
+
+    <div class="icon-grid">
+      <div class="card-box">
+        <div id="icon-old" style="width:140px;height:140px;"></div>
+        <div class="label">Before (v1.2.0) - Cluttered</div>
+        <div class="hint">3 diamond stars + 3 pixel crosses + 3 dots (Android also stacked double stars)</div>
+      </div>
+      <div class="card-box" style="border-color: var(--brand-blue); box-shadow: 0 0 0 1px var(--brand-blue);">
+        <div id="icon-new" style="width:140px;height:140px;"></div>
+        <div class="label">After (v2.0.0) - Clean Star-Free</div>
+        <div class="hint">Pure liquid-glass squircle + smiling pixel bolt, zero clutter</div>
+      </div>
+      <div class="card-box">
+        <div style="display:flex;gap:18px;align-items:center;height:140px;">
+          <div style="display:flex;flex-direction:column;align-items:center;gap:8px;">
+            <div style="width:52px;height:52px;border-radius:14px;background:#121418;display:grid;place-items:center;" id="ic-notify-dark"></div>
+            <span class="hint">ic_notify (status bar)</span>
+          </div>
+          <div style="display:flex;flex-direction:column;align-items:center;gap:8px;">
+            <div style="width:52px;height:52px;border-radius:14px;background:var(--surface-2);display:grid;place-items:center;" id="ic-tray-light"></div>
+            <span class="hint">Tray / Favicon (<=32px)</span>
+          </div>
+        </div>
+        <div class="label">Crisp Star-Free Micro & Status Icons</div>
+        <div class="hint">Replaces old smooth bolt in Android ic_notify.xml & Desktop Popover</div>
+      </div>
+    </div>
+
+    <div class="sizes-row" id="sizes-row"></div>
+
+    <div class="adaptive-row">
+      <div class="mask-wrap"><div class="adaptive-slot mask-circle" id="ad-circle"></div><span>Circle</span></div>
+      <div class="mask-wrap"><div class="adaptive-slot mask-squircle" id="ad-squircle"></div><span>Squircle</span></div>
+      <div class="mask-wrap"><div class="adaptive-slot mask-rounded" id="ad-rounded"></div><span>Rounded</span></div>
+      <div class="mask-wrap"><div class="adaptive-slot mask-teardrop" id="ad-teardrop"></div><span>Teardrop</span></div>
+      <div class="mask-wrap"><div class="adaptive-slot mask-mono" id="ad-mono"></div><span>Monochrome</span></div>
+    </div>
+  </section>
+
+  <!-- 2. LIGHTWEIGHT ANIMATED PIXEL-BOLT SPLASH -->
+  <section class="section">
+    <div class="section-head">
+      <div>
+        <h2>2. Lightweight Animated Pixel-Bolt Splash (Replaces Three.js / mascot.glb)</h2>
+        <p class="desc">Fixes the old non-pixelated splash_bolt.xml on Android and removes Three.js WebGL overhead on Desktop. Instant cold start (< 5 KB SVG + CSS spring), matching exact pixel-bolt branding on #2F8FFF.</p>
+      </div>
+      <button class="btn primary" onclick="replaySplash()">Replay Splash Animation</button>
+    </div>
+
+    <div class="splash-grid">
+      <div class="splash-stage phone playing" id="splash-phone">
+        <div class="splash-bolt" id="splash-bolt-phone"></div>
+        <div class="splash-wordmark">
+          <div class="name">Beam</div>
+          <div class="by">by Nhako</div>
+        </div>
+      </div>
+      <div class="splash-stage playing" id="splash-desktop">
+        <div class="splash-bolt" id="splash-bolt-desktop" style="width:112px;height:112px;"></div>
+        <div class="splash-wordmark">
+          <div class="name" style="font-size:30px;">Beam</div>
+          <div class="by" style="font-size:14px;">by Nhako</div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 3. DESKTOP AUTO-POPUP WITH PREVIEW -->
+  <section class="section">
+    <div class="section-head">
+      <div>
+        <h2>3. Desktop Auto-Popup with Preview (Windows & Linux)</h2>
+        <p class="desc">When a file arrives while Beam is in the tray, a lightweight frameless popup appears in the corner with thumbnail or text preview. Auto-accepted transfers from your Device Circle open quietly without stealing focus and show live progress.</p>
+      </div>
+    </div>
+
+    <div class="desktop-stage">
+      <div class="desktop-hint">
+        <span>Simulated Desktop Corner (Windows 11 / Linux)</span>
+        <div class="popup-tabs">
+          <button class="pill-btn active" onclick="setPopup('photos', this)">Incoming Photos</button>
+          <button class="pill-btn" onclick="setPopup('text', this)">Incoming Link/Text</button>
+          <button class="pill-btn" onclick="setPopup('progress', this)">Auto-Accept Progress</button>
+          <button class="pill-btn" onclick="setPopup('done', this)">Completed</button>
+        </div>
+      </div>
+      <div class="popup-wrap" id="popup-wrap"></div>
+    </div>
+  </section>
+
+  <!-- 4. MOBILE & TABLET NOTIFICATIONS -->
+  <section class="section">
+    <div class="section-head">
+      <div>
+        <h2>4. Android Phone & Tablet Notification Designs</h2>
+        <p class="desc">Quick Accept / Decline directly from the notification shade for both files and text/links (fixing the silent clipboard drop), showing file size, route badge (LAN vs Circle Relay), and Open / Share actions on completion.</p>
+      </div>
+    </div>
+
+    <div class="notif-grid">
+      <!-- Incoming Files -->
+      <div class="android-notif">
+        <div class="notif-head">
+          <span class="notif-app"><span class="n-ic"></span> Beam · Incoming</span>
+          <span>now</span>
+        </div>
+        <div class="notif-body">
+          <div>
+            <div class="notif-title">kimmain wants to send 3 photos</div>
+            <div class="notif-text">14.8 MB · Direct LAN · IMG_2041.jpg + 2 more</div>
+          </div>
+          <div class="notif-thumb">3 IMG</div>
+        </div>
+        <div class="notif-actions">
+          <button class="notif-action pill" onclick="this.textContent='Accepted'">Accept</button>
+          <button class="notif-action muted" onclick="this.textContent='Declined'">Decline</button>
+        </div>
+      </div>
+
+      <!-- Incoming Text/Link -->
+      <div class="android-notif">
+        <div class="notif-head">
+          <span class="notif-app"><span class="n-ic"></span> Beam · Link</span>
+          <span>now</span>
+        </div>
+        <div class="notif-body">
+          <div>
+            <div class="notif-title">Tab S9 FE sent a link</div>
+            <div class="notif-text">https://github.com/kimzam30/Nhako-beam/releases · Circle Relay</div>
+          </div>
+        </div>
+        <div class="notif-actions">
+          <button class="notif-action pill" onclick="this.textContent='Copied'">Accept & Copy</button>
+          <button class="notif-action muted" onclick="this.textContent='Declined'">Decline</button>
+        </div>
+      </div>
+
+      <!-- Active Transfer -->
+      <div class="android-notif">
+        <div class="notif-head">
+          <span class="notif-app"><span class="n-ic"></span> Beam · Receiving</span>
+          <span>64%</span>
+        </div>
+        <div>
+          <div class="notif-title">Project-export.zip from kimmain</div>
+          <div class="notif-text">512 MB / 800 MB · 84.2 MB/s · 3s left</div>
+          <div class="progress-track" style="margin:8px 0 2px;"><div class="progress-fill" style="width:64%;"></div></div>
+        </div>
+        <div class="notif-actions">
+          <button class="notif-action muted">Cancel</button>
+        </div>
+      </div>
+
+      <!-- Completed -->
+      <div class="android-notif">
+        <div class="notif-head">
+          <span class="notif-app"><span class="n-ic"></span> Beam · Saved</span>
+          <span>just now</span>
+        </div>
+        <div class="notif-body">
+          <div>
+            <div class="notif-title">Received 3 photos from kimmain</div>
+            <div class="notif-text">Saved to Downloads/Beam · 14.8 MB</div>
+          </div>
+          <div class="notif-thumb" style="background:linear-gradient(135deg,#16A34A,#22C55E);">DONE</div>
+        </div>
+        <div class="notif-actions">
+          <button class="notif-action pill">Open</button>
+          <button class="notif-action">Share</button>
+        </div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<script>
+const PIXEL_BOLT_PATHS = `
+  <path fill="#7a3010" d="M21 1h24v1h-24zM20 2h1v1h-1zM45 2h1v1h-1zM19 3h1v1h-1zM45 3h1v1h-1zM19 4h1v1h-1zM45 4h2v1h-2zM19 5h1v1h-1zM44 5h1v1h-1zM47 5h1v1h-1zM18 6h1v1h-1zM44 6h1v1h-1zM47 6h1v1h-1zM18 7h1v1h-1zM43 7h1v1h-1zM47 7h1v1h-1zM17 8h1v1h-1zM42 8h1v1h-1zM46 8h1v1h-1zM17 9h1v1h-1zM24 9h2v1h-2zM34 9h2v1h-2zM42 9h1v1h-1zM45 9h1v1h-1zM17 10h1v1h-1zM23 10h1v1h-1zM25 10h2v1h-2zM33 10h1v1h-1zM35 10h2v1h-2zM41 10h1v1h-1zM45 10h1v1h-1zM16 11h1v1h-1zM23 11h4v1h-4zM33 11h4v1h-4zM41 11h1v1h-1zM44 11h1v1h-1zM16 12h1v1h-1zM23 12h4v1h-4zM33 12h4v1h-4zM40 12h1v1h-1zM44 12h1v1h-1zM15 13h1v1h-1zM24 13h2v1h-2zM34 13h2v1h-2zM39 13h1v1h-1zM43 13h1v1h-1zM15 14h1v1h-1zM39 14h1v1h-1zM42 14h1v1h-1zM15 15h1v1h-1zM38 15h1v1h-1zM42 15h1v1h-1zM14 16h1v1h-1zM28 16h1v1h-1zM31 16h1v1h-1zM38 16h1v1h-1zM41 16h1v1h-1zM14 17h1v1h-1zM29 17h2v1h-2zM38 17h1v1h-1zM41 17h1v1h-1zM14 18h1v1h-1zM38 18h7v1h-7zM13 19h1v1h-1zM45 19h1v1h-1zM13 20h1v1h-1zM46 20h1v1h-1zM12 21h1v1h-1zM45 21h3v1h-3zM12 22h1v1h-1zM44 22h1v1h-1zM12 23h1v1h-1zM44 23h1v1h-1zM11 24h1v1h-1zM43 24h1v1h-1zM47 24h1v1h-1zM11 25h1v1h-1zM42 25h1v1h-1zM46 25h1v1h-1zM11 26h1v1h-1zM41 26h1v1h-1zM45 26h1v1h-1zM12 27h1v1h-1zM40 27h1v1h-1zM44 27h1v1h-1zM13 28h11v1h-11zM39 28h1v1h-1zM44 28h1v1h-1zM13 29h1v1h-1zM24 29h1v1h-1zM38 29h1v1h-1zM43 29h1v1h-1zM13 30h1v1h-1zM24 30h1v1h-1zM37 30h1v1h-1zM42 30h1v1h-1zM14 31h11v1h-11zM37 31h1v1h-1zM41 31h1v1h-1zM24 32h1v1h-1zM36 32h1v1h-1zM40 32h1v1h-1zM24 33h1v1h-1zM35 33h1v1h-1zM39 33h1v1h-1zM23 34h1v1h-1zM34 34h1v1h-1zM38 34h1v1h-1zM23 35h1v1h-1zM33 35h1v1h-1zM37 35h1v1h-1zM23 36h1v1h-1zM32 36h1v1h-1zM37 36h1v1h-1zM22 37h1v1h-1zM31 37h1v1h-1zM36 37h1v1h-1zM22 38h1v1h-1zM30 38h1v1h-1zM35 38h1v1h-1zM22 39h1v1h-1zM29 39h1v1h-1zM34 39h1v1h-1zM22 40h1v1h-1zM29 40h1v1h-1zM33 40h1v1h-1zM21 41h1v1h-1zM28 41h1v1h-1zM32 41h1v1h-1zM21 42h1v1h-1zM27 42h1v1h-1zM31 42h1v1h-1zM21 43h1v1h-1zM26 43h1v1h-1zM30 43h1v1h-1zM21 44h1v1h-1zM25 44h1v1h-1zM29 44h1v1h-1zM21 45h1v1h-1zM24 45h1v1h-1zM29 45h1v1h-1zM21 46h1v1h-1zM23 46h1v1h-1zM28 46h1v1h-1zM22 47h1v1h-1zM27 47h1v1h-1z"/>
+  <path fill="#fff08a" d="M21 2h24v1h-24zM20 3h1v1h-1zM20 4h1v1h-1zM20 5h1v1h-1zM19 6h1v1h-1zM19 7h1v1h-1zM18 8h1v1h-1zM18 9h1v1h-1zM18 10h1v1h-1zM17 11h1v1h-1zM17 12h1v1h-1zM16 13h1v1h-1zM16 14h1v1h-1zM16 15h1v1h-1zM15 16h1v1h-1zM15 17h1v1h-1zM15 18h1v1h-1zM14 19h1v1h-1zM38 19h7v1h-7zM14 20h1v1h-1zM13 21h1v1h-1zM13 22h1v1h-1zM13 23h1v1h-1zM12 24h1v1h-1zM25 29h1v1h-1zM25 30h1v1h-1zM25 31h1v1h-1zM25 32h1v1h-1zM25 33h1v1h-1zM24 34h1v1h-1zM24 35h1v1h-1zM24 36h1v1h-1zM23 37h1v1h-1zM23 38h1v1h-1zM23 39h1v1h-1zM23 40h1v1h-1zM22 41h1v1h-1zM22 42h1v1h-1zM22 43h1v1h-1zM22 44h1v1h-1z"/>
+  <path fill="#ffd93b" d="M21 3h23v1h-23zM21 4h23v1h-23zM21 5h22v1h-22zM20 6h4v1h-4zM26 6h16v1h-16zM20 7h3v1h-3zM26 7h16v1h-16zM19 8h4v1h-4zM25 8h16v1h-16zM19 9h3v1h-3zM26 9h8v1h-8zM36 9h5v1h-5zM19 10h3v1h-3zM27 10h6v1h-6zM37 10h3v1h-3zM18 11h4v1h-4zM27 11h6v1h-6zM37 11h2v1h-2zM18 12h3v1h-3zM27 12h6v1h-6zM37 12h2v1h-2zM17 13h4v1h-4zM23 13h1v1h-1zM26 13h8v1h-8zM36 13h2v1h-2zM17 14h3v1h-3zM24 14h12v1h-12zM17 15h3v1h-3zM22 15h16v1h-16zM16 16h4v1h-4zM22 16h6v1h-6zM29 16h2v1h-2zM32 16h6v1h-6zM16 17h3v1h-3zM22 17h7v1h-7zM31 17h7v1h-7zM16 18h3v1h-3zM21 18h17v1h-17zM15 19h3v1h-3zM21 19h17v1h-17zM15 20h3v1h-3zM20 20h24v1h-24zM14 21h4v1h-4zM20 21h24v1h-24zM14 22h3v1h-3zM20 22h15v1h-15zM37 22h6v1h-6zM14 23h3v1h-3zM19 23h15v1h-15zM36 23h6v1h-6zM13 24h4v1h-4zM19 24h15v1h-15zM36 24h5v1h-5zM13 25h20v1h-20zM35 25h5v1h-5zM24 26h9v1h-9zM35 26h4v1h-4zM25 27h7v1h-7zM34 27h4v1h-4zM25 28h7v1h-7zM34 28h3v1h-3zM26 29h5v1h-5zM33 29h4v1h-4zM26 30h5v1h-5zM33 30h3v1h-3zM26 31h4v1h-4zM32 31h3v1h-3zM26 32h4v1h-4zM32 32h2v1h-2zM26 33h3v1h-3zM31 33h2v1h-2zM25 34h4v1h-4zM31 34h1v1h-1zM25 35h3v1h-3zM30 35h1v1h-1zM25 36h3v1h-3zM24 37h3v1h-3zM24 38h3v1h-3zM24 39h2v1h-2zM24 40h3v1h-3zM23 41h3v1h-3zM23 42h2v1h-2zM23 43h1v1h-1z"/>
+  <path fill="#f2b51f" d="M44 3h1v1h-1zM44 4h1v1h-1zM43 5h1v1h-1zM42 6h2v1h-2zM42 7h1v1h-1zM41 8h1v1h-1zM41 9h1v1h-1zM40 10h1v1h-1zM39 11h2v1h-2zM39 12h1v1h-1zM38 13h1v1h-1zM44 20h2v1h-2zM44 21h1v1h-1zM43 22h1v1h-1zM42 23h2v1h-2zM41 24h2v1h-2zM12 25h1v1h-1zM40 25h2v1h-2zM12 26h12v1h-12zM39 26h2v1h-2zM13 27h12v1h-12zM38 27h2v1h-2zM24 28h1v1h-1zM37 28h2v1h-2zM37 29h1v1h-1zM36 30h1v1h-1zM35 31h2v1h-2zM34 32h2v1h-2zM33 33h2v1h-2zM32 34h2v1h-2zM31 35h2v1h-2zM30 36h2v1h-2zM29 37h2v1h-2zM29 38h1v1h-1zM28 39h1v1h-1zM27 40h2v1h-2zM26 41h2v1h-2zM25 42h2v1h-2zM24 43h2v1h-2zM23 44h2v1h-2zM22 45h2v1h-2zM22 46h1v1h-1z"/>
+  <path fill="#ff8a2a" d="M45 5h2v1h-2zM45 6h2v1h-2zM44 7h2v1h-2zM43 8h2v1h-2zM43 9h2v1h-2zM42 10h2v1h-2zM42 11h2v1h-2zM41 12h2v1h-2zM40 13h2v1h-2zM40 14h2v1h-2zM39 15h2v1h-2zM39 16h2v1h-2zM45 22h3v1h-3zM45 23h2v1h-2zM44 24h2v1h-2zM43 25h2v1h-2zM42 26h2v1h-2zM41 27h3v1h-3zM40 28h3v1h-3zM14 29h10v1h-10zM39 29h3v1h-3zM38 30h3v1h-3zM38 31h2v1h-2zM37 32h2v1h-2zM36 33h2v1h-2zM35 34h2v1h-2zM34 35h3v1h-3zM33 36h3v1h-3zM32 37h3v1h-3zM31 38h3v1h-3zM30 39h3v1h-3zM30 40h2v1h-2zM29 41h2v1h-2zM28 42h2v1h-2zM27 43h2v1h-2zM26 44h3v1h-3zM25 45h3v1h-3zM24 46h3v1h-3zM23 47h4v1h-4z"/>
+  <path fill="#fff7c2" d="M24 6h2v1h-2zM23 7h3v1h-3zM23 8h2v1h-2zM22 9h2v1h-2zM22 10h1v1h-1zM22 11h1v1h-1zM21 12h2v1h-2zM21 13h2v1h-2zM20 14h1v1h-1zM20 15h2v1h-2zM20 16h2v1h-2zM19 17h3v1h-3zM19 18h2v1h-2zM18 19h3v1h-3zM18 20h2v1h-2zM18 21h2v1h-2zM17 22h3v1h-3zM35 22h2v1h-2zM17 23h2v1h-2zM34 23h2v1h-2zM17 24h2v1h-2zM34 24h2v1h-2zM33 25h2v1h-2zM33 26h2v1h-2zM32 27h2v1h-2zM32 28h2v1h-2zM31 29h2v1h-2zM31 30h2v1h-2zM30 31h2v1h-2zM30 32h2v1h-2zM29 33h2v1h-2zM29 34h2v1h-2zM28 35h2v1h-2zM28 36h2v1h-2zM27 37h2v1h-2zM27 38h2v1h-2zM26 39h2v1h-2z"/>
+  <path fill="#e0661a" d="M46 7h1v1h-1zM45 8h1v1h-1zM44 10h1v1h-1zM43 12h1v1h-1zM42 13h1v1h-1zM41 15h1v1h-1zM39 17h2v1h-2zM47 23h1v1h-1zM46 24h1v1h-1zM45 25h1v1h-1zM44 26h1v1h-1zM43 28h1v1h-1zM42 29h1v1h-1zM14 30h10v1h-10zM41 30h1v1h-1zM40 31h1v1h-1zM39 32h1v1h-1zM38 33h1v1h-1zM37 34h1v1h-1zM36 36h1v1h-1zM35 37h1v1h-1zM34 38h1v1h-1zM33 39h1v1h-1zM32 40h1v1h-1zM31 41h1v1h-1zM30 42h1v1h-1zM29 43h1v1h-1zM28 45h1v1h-1zM27 46h1v1h-1z"/>
+  <path fill="#ffffff" d="M24 10h1v1h-1zM34 10h1v1h-1z"/>
+  <path fill="#ff9a6b" d="M21 14h3v1h-3zM36 14h3v1h-3z"/>
+`;
+
+function appIconSvg(id, withStars, bleed = false) {
+  const rx = bleed ? 0 : 212;
+  const x = bleed ? 0 : 64;
+  const w = bleed ? 1024 : 896;
+  const stars = withStars ? `
+    <g transform="translate(216 254) scale(1.15)"><path d="M0,-54 Q6,-10 54,0 Q6,10 0,54 Q-6,10 -54,0 Q-6,-10 0,-54 Z" fill="#fff"/></g>
+    <g transform="translate(806 686) scale(0.95)"><path d="M0,-54 Q6,-10 54,0 Q6,10 0,54 Q-6,10 -54,0 Q-6,-10 0,-54 Z" fill="#fff"/></g>
+    <g transform="translate(226 734) scale(0.68)"><path d="M0,-54 Q6,-10 54,0 Q6,10 0,54 Q-6,10 -54,0 Q-6,-10 0,-54 Z" fill="#fff"/></g>
+    <g transform="translate(824 222)" shape-rendering="crispEdges"><rect x="-14" y="-4" width="28" height="8" fill="#fff"/><rect x="-4" y="-14" width="8" height="28" fill="#fff"/></g>
+    <g transform="translate(174 446) scale(0.7)" shape-rendering="crispEdges"><rect x="-14" y="-4" width="28" height="8" fill="#fff"/><rect x="-4" y="-14" width="8" height="28" fill="#fff"/></g>
+    <g transform="translate(766 806) scale(0.65)" shape-rendering="crispEdges"><rect x="-14" y="-4" width="28" height="8" fill="#fff"/><rect x="-4" y="-14" width="8" height="28" fill="#fff"/></g>
+    <circle cx="292" cy="196" r="9" fill="#fff" opacity="0.85"/>
+    <circle cx="852" cy="548" r="8" fill="#fff2a6" opacity="0.82"/>
+    <circle cx="312" cy="804" r="7" fill="#c4e4ff" opacity="0.75"/>
+  ` : '';
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="100%" height="100%">
+    <defs>
+      <linearGradient id="${id}-base" x1="0.18" y1="0" x2="0.82" y2="1">
+        <stop offset="0" stop-color="#54a3ff"/><stop offset="0.45" stop-color="#1e62eb"/><stop offset="1" stop-color="#092485"/>
+      </linearGradient>
+      <radialGradient id="${id}-top" cx="0.28" cy="0.16" r="0.72">
+        <stop offset="0" stop-color="#d4edff" stop-opacity="0.65"/><stop offset="0.5" stop-color="#b8dfff" stop-opacity="0"/>
+      </radialGradient>
+      <radialGradient id="${id}-gold" cx="0.52" cy="0.5" r="0.44">
+        <stop offset="0" stop-color="#ffe066" stop-opacity="0.50"/><stop offset="0.55" stop-color="#ffaa2b" stop-opacity="0.14"/><stop offset="1" stop-color="#ffaa2b" stop-opacity="0"/>
+      </radialGradient>
+      <linearGradient id="${id}-sheen" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0" stop-color="#fff" stop-opacity="0.34"/><stop offset="1" stop-color="#fff" stop-opacity="0"/>
+      </linearGradient>
+      <linearGradient id="${id}-rim" x1="0" y1="0" x2="1" y2="1">
+        <stop offset="0" stop-color="#fff" stop-opacity="0.95"/><stop offset="0.35" stop-color="#fff" stop-opacity="0.16"/><stop offset="1" stop-color="#a8d8ff" stop-opacity="0.68"/>
+      </linearGradient>
+      <clipPath id="${id}-clip"><rect x="${x}" y="${x}" width="${w}" height="${w}" rx="${rx}"/></clipPath>
+    </defs>
+    <rect x="${x}" y="${x}" width="${w}" height="${w}" rx="${rx}" fill="url(#${id}-base)"/>
+    <g clip-path="url(#${id}-clip)">
+      <rect width="1024" height="1024" fill="url(#${id}-top)"/>
+      <rect width="1024" height="1024" fill="url(#${id}-gold)"/>
+      <ellipse cx="470" cy="140" rx="560" ry="230" fill="url(#${id}-sheen)"/>
+      <g transform="translate(86 146) scale(15.2)" shape-rendering="crispEdges">${PIXEL_BOLT_PATHS}</g>
+      ${stars}
+    </g>
+    ${bleed ? '' : `<rect x="69" y="69" width="886" height="886" rx="207" fill="none" stroke="url(#${id}-rim)" stroke-width="8"/>`}
+  </svg>`;
+}
+
+function monoBoltSvg(color = '#FFFFFF', size = 24) {
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="${size}" height="${size}" shape-rendering="crispEdges">
+    <path fill="${color}" d="M9 2h9v2h-1v2h-1v2h-1v2h4v2h-1v2h-1v2h-1v2h-1v2h-1v2h-2v-3h1v-3h1v-2H6v-2h1V9h1V6h1V4z"/>
+  </svg>`;
+}
+
+function microIconSvg(size) {
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="${size}" height="${size}">
+    <rect x="2" y="2" width="28" height="28" rx="7" fill="#2F8FFF"/>
+    <path fill="#0B3E85" d="M14 7h8l-3 7h4l-9 12 2-9h-5z" transform="translate(1 1)"/>
+    <path fill="#FFD23F" d="M14 7h8l-3 7h4l-9 12 2-9h-5z"/>
+  </svg>`;
+}
+
+function pixelBoltStandaloneSvg() {
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="8 0 44 50" width="100%" height="100%" shape-rendering="crispEdges">${PIXEL_BOLT_PATHS}</svg>`;
+}
+
+document.getElementById('icon-old').innerHTML = appIconSvg('old', true);
+document.getElementById('icon-new').innerHTML = appIconSvg('new', false);
+document.getElementById('ic-notify-dark').innerHTML = monoBoltSvg('#FFFFFF', 26);
+document.getElementById('ic-tray-light').innerHTML = microIconSvg(28);
+document.getElementById('splash-bolt-phone').innerHTML = pixelBoltStandaloneSvg();
+document.getElementById('splash-bolt-desktop').innerHTML = pixelBoltStandaloneSvg();
+
+// Size strip
+const sizes = [96, 64, 48, 32, 24, 16];
+document.getElementById('sizes-row').innerHTML = sizes.map(s => `
+  <div class="size-item">
+    <div style="width:${s}px;height:${s}px;">${s <= 32 ? microIconSvg(s) : appIconSvg('s'+s, false)}</div>
+    <span>${s}px${s <= 32 ? ' (flat)' : ''}</span>
+  </div>
+`).join('');
+
+// Adaptive masks
+['circle', 'squircle', 'rounded', 'teardrop'].forEach(m => {
+  document.getElementById('ad-' + m).innerHTML = appIconSvg('ad-'+m, false, true);
+});
+document.getElementById('ad-mono').innerHTML = monoBoltSvg('#1A6FE0', 38);
+
+// Notification small icons
+document.querySelectorAll('.n-ic').forEach(el => {
+  el.innerHTML = monoBoltSvg('#2F8FFF', 15);
+});
+
+function replaySplash() {
+  ['splash-phone', 'splash-desktop'].forEach(id => {
+    const el = document.getElementById(id);
+    el.classList.remove('playing');
+    void el.offsetWidth;
+    el.classList.add('playing');
+  });
+}
+
+function setPopup(mode, btn) {
+  if (btn) {
+    document.querySelectorAll('.pill-btn').forEach(b => b.classList.remove('active'));
+    btn.classList.add('active');
+  }
+  const wrap = document.getElementById('popup-wrap');
+  if (mode === 'photos') {
+    wrap.innerHTML = `
+      <div class="popup-card">
+        <div class="popup-top">
+          <div class="sender-row">
+            <div class="avatar-dot">F5</div>
+            <div><div class="sender-name">Z Flip5</div><div class="sender-sub">wants to send 3 photos</div></div>
+          </div>
+          <span class="route-pill">LAN · Direct</span>
+        </div>
+        <div class="thumb-strip">
+          <div class="thumb-box thumb-1">IMG_2041</div>
+          <div class="thumb-box thumb-2">IMG_2042</div>
+          <div class="thumb-box thumb-3">+1 more</div>
+        </div>
+        <div class="file-meta"><span>Total size: 14.8 MB</span><span>Save to Downloads/Beam</span></div>
+        <div class="popup-actions">
+          <button class="btn" onclick="setPopup('done')">Decline</button>
+          <button class="btn primary" onclick="simulateAccept()">Accept</button>
+        </div>
+      </div>`;
+  } else if (mode === 'text') {
+    wrap.innerHTML = `
+      <div class="popup-card">
+        <div class="popup-top">
+          <div class="sender-row">
+            <div class="avatar-dot">S9</div>
+            <div><div class="sender-name">Tab S9 FE</div><div class="sender-sub">sent a link</div></div>
+          </div>
+          <span class="route-pill relay">Circle · Relay</span>
+        </div>
+        <div class="text-preview">https://github.com/kimzam30/Nhako-beam/releases/tag/v2.0.0</div>
+        <div class="popup-actions">
+          <button class="btn">Decline</button>
+          <button class="btn primary" onclick="setPopup('done')">Accept & Copy</button>
+        </div>
+      </div>`;
+  } else if (mode === 'progress') {
+    wrap.innerHTML = `
+      <div class="popup-card">
+        <div class="popup-top">
+          <div class="sender-row">
+            <div class="avatar-dot">F5</div>
+            <div><div class="sender-name">Z Flip5 (My Circle)</div><div class="sender-sub">Auto-accepted · Receiving 3 photos</div></div>
+          </div>
+          <span class="route-pill">LAN · Direct</span>
+        </div>
+        <div class="progress-track"><div class="progress-fill" id="live-bar" style="width:68%;"></div></div>
+        <div class="progress-meta"><span id="live-pct">68% · 10.1 / 14.8 MB</span><span>92.4 MB/s</span></div>
+        <div class="popup-actions">
+          <button class="btn">Pause</button>
+          <button class="btn danger">Cancel</button>
+        </div>
+      </div>`;
+  } else {
+    wrap.innerHTML = `
+      <div class="popup-card">
+        <div class="popup-top">
+          <div class="sender-row">
+            <div class="avatar-dot" style="background:var(--green-bg);color:var(--green);">OK</div>
+            <div><div class="sender-name">Saved from Z Flip5</div><div class="sender-sub">3 photos · 14.8 MB · Downloads/Beam</div></div>
+          </div>
+        </div>
+        <div class="popup-actions">
+          <button class="btn">Show in folder</button>
+          <button class="btn primary">Open</button>
+        </div>
+      </div>`;
+  }
+}
+
+function simulateAccept() {
+  setPopup('progress');
+  let p = 12;
+  const t = setInterval(() => {
+    p += 22;
+    const bar = document.getElementById('live-bar');
+    const pct = document.getElementById('live-pct');
+    if (!bar) { clearInterval(t); return; }
+    if (p >= 100) { clearInterval(t); setPopup('done'); return; }
+    bar.style.width = p + '%';
+    pct.textContent = p + '% · ' + (14.8 * p / 100).toFixed(1) + ' / 14.8 MB';
+  }, 320);
+}
+
+function toggleTheme() {
+  const html = document.documentElement;
+  html.setAttribute('data-theme', html.getAttribute('data-theme') === 'light' ? 'dark' : 'light');
+}
+
+setPopup('photos');
+</script>
+</body>
+</html>

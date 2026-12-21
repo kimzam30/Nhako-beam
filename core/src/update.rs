@@ -99,7 +99,15 @@ pub fn current_target(android_abi: Option<&str>) -> Option<String> {
 }
 
 fn allowed_download_url(url: &str) -> bool {
-    url.starts_with("https://github.com/") || url.starts_with("https://objects.githubusercontent.com/") || (cfg!(test) && url.starts_with("http://127.0.0.1:"))
+    let Ok(parsed) = Url::parse(url) else { return false };
+    if cfg!(test) && parsed.scheme() == "http" && parsed.host_str() == Some("127.0.0.1") {
+        return true;
+    }
+    parsed.scheme() == "https"
+        && matches!(
+            parsed.host_str(),
+            Some("github.com" | "objects.githubusercontent.com" | "release-assets.githubusercontent.com" | "github-releases.githubusercontent.com")
+        )
 }
 
 #[derive(Deserialize)]
@@ -160,13 +168,45 @@ pub fn pick_for(json: &str, current: &str, target: Option<&str>) -> Result<Optio
     }))
 }
 
-fn http_client(timeout: Duration) -> Result<reqwest::Client, String> {
-    let tls = CaTlsConfig::default().client_config(default_provider()).map_err(|e| format!("TLS: {e}"))?;
-    reqwest::Client::builder()
-        .use_preconfigured_tls(tls)
-        .timeout(timeout)
-        .build()
-        .map_err(|e| e.to_string())
+const MAX_META_BYTES: usize = 2 * 1024 * 1024;
+
+fn cached_client(check_download_redirects: bool) -> Result<&'static reqwest::Client, String> {
+    static API_CLIENT: std::sync::OnceLock<Result<reqwest::Client, String>> = std::sync::OnceLock::new();
+    static DL_CLIENT: std::sync::OnceLock<Result<reqwest::Client, String>> = std::sync::OnceLock::new();
+    let slot = if check_download_redirects { &DL_CLIENT } else { &API_CLIENT };
+    let res = slot.get_or_init(|| {
+        let tls = CaTlsConfig::default().client_config(default_provider()).map_err(|e| format!("TLS: {e}"))?;
+        let mut builder = reqwest::Client::builder().use_preconfigured_tls(tls);
+        if check_download_redirects {
+            builder = builder.redirect(reqwest::redirect::Policy::custom(|attempt| {
+                if attempt.previous().len() >= 10 {
+                    attempt.error("too many redirects")
+                } else if allowed_download_url(attempt.url().as_str()) {
+                    attempt.follow()
+                } else {
+                    attempt.error("refused redirect to untrusted update URL")
+                }
+            }));
+        }
+        builder.build().map_err(|e| e.to_string())
+    });
+    res.as_ref().map_err(Clone::clone)
+}
+
+async fn read_text_capped(mut res: reqwest::Response, max_bytes: usize) -> Result<String, String> {
+    if let Some(len) = res.content_length()
+        && len > max_bytes as u64
+    {
+        return Err("update metadata response too large".into());
+    }
+    let mut out = Vec::new();
+    while let Some(chunk) = res.chunk().await.map_err(|e| e.without_url().to_string())? {
+        if out.len().saturating_add(chunk.len()) > max_bytes {
+            return Err("update metadata response too large".into());
+        }
+        out.extend_from_slice(&chunk);
+    }
+    String::from_utf8(out).map_err(|e| format!("invalid utf8 metadata: {e}"))
 }
 
 /// Looks for a newer release than `current`.
@@ -176,19 +216,20 @@ pub async fn check(url: &Url, current: &str) -> Result<Option<UpdateInfo>, Strin
 
 /// Looks for a newer release than `current` and matches assets for `target`.
 pub async fn check_for(url: &Url, current: &str, target: Option<&str>) -> Result<Option<UpdateInfo>, String> {
-    let client = http_client(TIMEOUT)?;
+    let client = cached_client(false)?;
     let res = client
         .get(url.as_str())
+        .timeout(TIMEOUT)
         .header("accept", "application/vnd.github+json")
         // GitHub wants one; the version is the only thing it says.
-        .header("user-agent", format!("NhakoBeam/{current}"))
+        .header("user-agent", format!("Beam/{current}"))
         .send()
         .await
         .map_err(|e| e.without_url().to_string())?;
     if !res.status().is_success() {
         return Err(format!("HTTP {}", res.status().as_u16()));
     }
-    let body = res.text().await.map_err(|e| e.without_url().to_string())?;
+    let body = read_text_capped(res, MAX_META_BYTES).await?;
     pick_for(&body, current, target)
 }
 
@@ -209,10 +250,7 @@ pub fn verify_sha256(sums_text: &str, filename: &str, actual_hex: &str) -> Resul
     Ok(())
 }
 
-/// Verifies `sig_text` (a raw 4-line minisign `.sig` or Tauri's base64-wrapped `.sig`) over `data`
-/// against `public_key_b64`.
-pub fn verify_minisign(public_key_b64: &str, data: &[u8], sig_text: &str) -> Result<(), String> {
-    let pk = PublicKey::from_base64(public_key_b64).map_err(|e| format!("bad update public key: {e}"))?;
+fn decode_sig(sig_text: &str) -> Result<Signature, String> {
     let trimmed = sig_text.trim();
     let decoded_str;
     let raw_sig = if trimmed.starts_with("untrusted comment:") {
@@ -224,8 +262,34 @@ pub fn verify_minisign(public_key_b64: &str, data: &[u8], sig_text: &str) -> Res
         decoded_str = String::from_utf8(bytes).map_err(|e| format!("bad utf8 signature: {e}"))?;
         decoded_str.as_str()
     };
-    let sig = Signature::decode(raw_sig).map_err(|e| format!("bad update signature format: {e}"))?;
+    Signature::decode(raw_sig).map_err(|e| format!("bad update signature format: {e}"))
+}
+
+/// Verifies `sig_text` (a raw 4-line minisign `.sig` or Tauri's base64-wrapped `.sig`) over `data`
+/// against `public_key_b64`.
+pub fn verify_minisign(public_key_b64: &str, data: &[u8], sig_text: &str) -> Result<(), String> {
+    let pk = PublicKey::from_base64(public_key_b64).map_err(|e| format!("bad update public key: {e}"))?;
+    let sig = decode_sig(sig_text)?;
     pk.verify(data, &sig, false).map_err(|e| format!("signature check failed: {e}"))
+}
+
+/// Streams `path` through minisign verification (64 KiB buffer) so large installers never spike RAM.
+pub fn verify_minisign_file(public_key_b64: &str, path: &Path, sig_text: &str) -> Result<(), String> {
+    let pk = PublicKey::from_base64(public_key_b64).map_err(|e| format!("bad update public key: {e}"))?;
+    let sig = decode_sig(sig_text)?;
+    let mut verifier = pk.verify_stream(&sig).map_err(|e| format!("signature check failed: {e}"))?;
+    use std::io::Read;
+    let mut f = std::fs::File::open(path).map_err(|e| e.to_string())?;
+    let mut buf = vec![0u8; 64 * 1024];
+    loop {
+        match f.read(&mut buf) {
+            Ok(0) => break,
+            Ok(n) => verifier.update(&buf[..n]),
+            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+            Err(e) => return Err(e.to_string()),
+        }
+    }
+    verifier.finalize().map_err(|e| format!("signature check failed: {e}"))
 }
 
 /// Downloads the release installer for `info` into `dest_dir`, verifies SHA-256 against
@@ -243,11 +307,12 @@ pub async fn download_and_verify(info: &UpdateInfo, dest_dir: &Path, public_key_
     let part_path = dest_dir.join(format!("{safe}.part"));
     let final_path = dest_dir.join(&safe);
 
-    let client = http_client(DOWNLOAD_TIMEOUT)?;
-    let ua = format!("NhakoBeam/{}", env!("CARGO_PKG_VERSION"));
+    let client = cached_client(true)?;
+    let ua = format!("Beam/{}", env!("CARGO_PKG_VERSION"));
 
     let res = client
         .get(asset_url)
+        .timeout(DOWNLOAD_TIMEOUT)
         .header("user-agent", &ua)
         .send()
         .await
@@ -285,6 +350,7 @@ pub async fn download_and_verify(info: &UpdateInfo, dest_dir: &Path, public_key_
         }
     }
     file.flush().await.map_err(|e| e.to_string())?;
+    file.sync_all().await.map_err(|e| e.to_string())?;
     drop(file);
 
     let actual_hex = data_encoding::HEXLOWER.encode(&hasher.finalize());
@@ -292,6 +358,7 @@ pub async fn download_and_verify(info: &UpdateInfo, dest_dir: &Path, public_key_
     let verify_result: Result<(), String> = async {
         let sums_res = client
             .get(sums_url)
+            .timeout(TIMEOUT)
             .header("user-agent", &ua)
             .send()
             .await
@@ -299,11 +366,12 @@ pub async fn download_and_verify(info: &UpdateInfo, dest_dir: &Path, public_key_
         if !sums_res.status().is_success() {
             return Err(format!("SHA256SUMS HTTP {}", sums_res.status().as_u16()));
         }
-        let sums_text = sums_res.text().await.map_err(|e| e.without_url().to_string())?;
+        let sums_text = read_text_capped(sums_res, MAX_META_BYTES).await?;
         verify_sha256(&sums_text, asset_name, &actual_hex)?;
 
         let sig_res = client
             .get(sig_url)
+            .timeout(TIMEOUT)
             .header("user-agent", &ua)
             .send()
             .await
@@ -311,15 +379,12 @@ pub async fn download_and_verify(info: &UpdateInfo, dest_dir: &Path, public_key_
         if !sig_res.status().is_success() {
             return Err(format!("signature HTTP {}", sig_res.status().as_u16()));
         }
-        let sig_text = sig_res.text().await.map_err(|e| e.without_url().to_string())?;
+        let sig_text = read_text_capped(sig_res, MAX_META_BYTES).await?;
         let pk_owned = public_key_b64.to_string();
         let verify_path = part_path.clone();
-        tokio::task::spawn_blocking(move || {
-            let bytes = std::fs::read(&verify_path).map_err(|e| e.to_string())?;
-            verify_minisign(&pk_owned, &bytes, &sig_text)
-        })
-        .await
-        .map_err(|e| e.to_string())??;
+        tokio::task::spawn_blocking(move || verify_minisign_file(&pk_owned, &verify_path, &sig_text))
+            .await
+            .map_err(|e| e.to_string())??;
         Ok(())
     }
     .await;
@@ -418,5 +483,28 @@ mod tests {
         // Tampered payload or wrong key must fail.
         assert!(verify_minisign(DEFAULT_PUBLIC_KEY, b"tampered", tauri_b64_sig).is_err());
         assert!(verify_minisign("not-base64!!!", b"nhako-beam-verify-test", tauri_b64_sig).is_err());
+
+        // Streaming file verification matches in-memory verification.
+        let dir = crate::store::tests::tempdir("minisign_stream");
+        let p = dir.join("payload.bin");
+        std::fs::write(&p, b"nhako-beam-verify-test").unwrap();
+        assert!(verify_minisign_file(DEFAULT_PUBLIC_KEY, &p, tauri_b64_sig).is_ok());
+        std::fs::write(&p, b"tampered").unwrap();
+        assert!(verify_minisign_file(DEFAULT_PUBLIC_KEY, &p, tauri_b64_sig).is_err());
+    }
+
+    #[test]
+    fn allowed_download_urls_cover_github_redirects_only() {
+        assert!(allowed_download_url("https://github.com/kimzam30/Nhako-beam/releases/download/v2.0.0/a.apk"));
+        assert!(allowed_download_url(
+            "https://objects.githubusercontent.com/github-production-release-asset/123"
+        ));
+        assert!(allowed_download_url(
+            "https://release-assets.githubusercontent.com/github-production-release-asset/123"
+        ));
+        assert!(allowed_download_url("https://github-releases.githubusercontent.com/123"));
+        assert!(!allowed_download_url("https://github.com.evil.com/a.apk"));
+        assert!(!allowed_download_url("http://github.com/a.apk"));
+        assert!(!allowed_download_url("https://evil.example/a.apk"));
     }
 }

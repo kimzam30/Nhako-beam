@@ -6,6 +6,7 @@
 //! - The wire protocol is documented in `docs/protocol/nhako-1.md`.
 
 pub mod beacon;
+pub mod circle;
 pub mod codekeys;
 mod diag;
 mod engine;

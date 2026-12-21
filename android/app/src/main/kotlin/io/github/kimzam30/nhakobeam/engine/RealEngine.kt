@@ -330,6 +330,10 @@ class RealEngine(private val context: Context, private val scope: CoroutineScope
 
     override fun setTrusted(deviceId: String, trusted: Boolean) = fire { setTrusted(deviceId, trusted) }
     override fun setAutoAccept(deviceId: String, on: Boolean) = fire { setAutoAccept(deviceId, on) }
+    override fun revokeDevice(deviceId: String) = fire { revokeDevice(deviceId) }
+    override fun syncCircle() = fire { syncCircle() }
+    override suspend fun getAutoAcceptMaxBytes(): Long = call { getAutoAcceptMaxBytes().toLong() }
+    override suspend fun setAutoAcceptMaxBytes(bytes: Long) = call { setAutoAcceptMaxBytes(bytes.coerceAtLeast(0L).toULong()) }
     override suspend fun renameSelf(name: String) = call { renameSelf(name) }
     override suspend fun getSelf(): SelfInfo = ContractJson.decodeFromString(call { getSelf() })
 

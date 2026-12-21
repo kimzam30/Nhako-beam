@@ -506,7 +506,48 @@ impl NhakoEngine {
 
     /// Starts downloading and verifying the pending update for `target` (e.g. `android-arm64-v8a`).
     pub fn download_update(&self, target: Option<String>) -> Result<(), NhakoError> {
-        self.engine()?.download_update(target).map_err(failed)
+        let e = self.engine()?;
+        self.in_rt(|| e.download_update(target)).map_err(failed)
+    }
+
+    /// Revokes `device_id` across the Beam Device Circle and removes it locally.
+    pub fn revoke_device(&self, device_id: String) -> Result<(), NhakoError> {
+        let e = self.engine()?;
+        self.in_rt(|| e.revoke_device(&device_id));
+        Ok(())
+    }
+
+    /// Triggers an immediate Circle sync across trusted peers.
+    pub fn sync_circle(&self) -> Result<(), NhakoError> {
+        let e = self.engine()?;
+        self.in_rt(|| e.sync_circle());
+        Ok(())
+    }
+
+    /// Returns JSON `CircleSummary` if this device belongs to a Beam Device Circle.
+    pub fn circle_summary(&self) -> Result<Option<String>, NhakoError> {
+        let e = self.engine()?;
+        e.circle_summary()
+            .map(|c| serde_json::to_string(&c).map_err(|err| failed(err.to_string())))
+            .transpose()
+    }
+
+    /// Auto-accept size guardrail in bytes (`0` = unlimited).
+    pub fn get_auto_accept_max_bytes(&self) -> Result<u64, NhakoError> {
+        self.settings(|e| e.auto_accept_max_bytes(), |s| Ok(s.state.auto_accept_max_bytes))
+    }
+
+    pub fn set_auto_accept_max_bytes(&self, bytes: u64) -> Result<(), NhakoError> {
+        self.settings(
+            |e| {
+                e.set_auto_accept_max_bytes(bytes);
+                Ok(())
+            },
+            |s| {
+                s.state.auto_accept_max_bytes = bytes;
+                Ok(s.save().map_err(|e| failed(e.to_string())))
+            },
+        )?
     }
 
     /// Settings > About > Copy diagnostics. `app` is the app's own line, for example

@@ -35,7 +35,8 @@ object DirectShare {
     fun update(context: Context, devices: List<Device>) {
         if (Build.VERSION.SDK_INT < 29) return
         val max = runCatching { ShortcutManagerCompat.getMaxShortcutCountPerActivity(context) }.getOrDefault(4).coerceIn(1, 8)
-        val trusted = devices.filter { it.trusted }
+        val trusted = io.github.kimzam30.nhakobeam.state.withoutTwins(devices)
+            .filter { it.trusted }
             .sortedWith(compareByDescending<Device> { it.reachable || it.wakeable }.thenBy { it.name })
             .take(max)
         val key = trusted.map { Triple(it.id, it.name, it.kind) }

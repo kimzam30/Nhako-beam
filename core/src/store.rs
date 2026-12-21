@@ -60,6 +60,12 @@ pub struct State {
     /// What it found, so the row is there after a restart without asking again.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub update_found: Option<UpdateInfo>,
+    /// Beam Device Circle (RM0 P2P cross-network roster sync).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub circle: Option<crate::circle::CircleState>,
+    /// Optional auto-accept guardrail: files above this total size ask first (`0` = no limit).
+    #[serde(default)]
+    pub auto_accept_max_bytes: u64,
 }
 
 fn yes() -> bool {
@@ -114,26 +120,34 @@ impl Store {
         };
 
         let state_path = dir.join("state.json");
-        let state = match std::fs::read(&state_path) {
-            Ok(bytes) => serde_json::from_slice(&bytes).map_err(|e| StoreError::Corrupt {
-                path: state_path.clone(),
-                reason: e.to_string(),
-            })?,
+        let (state, needs_save) = match std::fs::read(&state_path) {
+            Ok(bytes) => (
+                serde_json::from_slice(&bytes).map_err(|e| StoreError::Corrupt {
+                    path: state_path.clone(),
+                    reason: e.to_string(),
+                })?,
+                false,
+            ),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
                 let kind = default_kind();
-                State {
-                    name: default_name(kind),
-                    kind,
-                    save_dir: default_save_dir,
-                    trusted: vec![],
-                    connection: Connection::Public,
-                    lan_discovery: true,
-                    who_can_send: WhoCanSend::default(),
-                    wake_token: None,
-                    update_check: true,
-                    update_checked_at: 0,
-                    update_found: None,
-                }
+                (
+                    State {
+                        name: default_name(kind),
+                        kind,
+                        save_dir: default_save_dir,
+                        trusted: vec![],
+                        connection: Connection::Public,
+                        lan_discovery: true,
+                        who_can_send: WhoCanSend::default(),
+                        wake_token: None,
+                        update_check: true,
+                        update_checked_at: 0,
+                        update_found: None,
+                        circle: None,
+                        auto_accept_max_bytes: 0,
+                    },
+                    true,
+                )
             }
             Err(e) => return Err(io_err(&state_path)(e)),
         };
@@ -142,16 +156,19 @@ impl Store {
             secret,
             state,
         };
-        store.save()?;
+        if needs_save {
+            store.save()?;
+        }
         Ok(store)
     }
 
-    /// Writes `state.json` atomically (write to a temp file, sync it, then rename).
+    /// Writes `state.json` atomically with owner-only (`0o600`) permissions on Unix so
+    /// `circle.secret` and wake tokens are never world-readable.
     pub fn save(&self) -> Result<(), StoreError> {
         let path = self.dir.join("state.json");
         let tmp = self.dir.join("state.json.tmp");
         let json = serde_json::to_vec_pretty(&self.state).expect("state serializes");
-        write_synced(&tmp, &json).map_err(io_err(&tmp))?;
+        write_synced_private(&tmp, &json).map_err(io_err(&tmp))?;
         std::fs::rename(&tmp, &path).map_err(io_err(&path))
     }
 
@@ -169,6 +186,19 @@ impl Store {
 pub(crate) fn write_synced(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     use std::io::Write;
     let mut f = std::fs::File::create(path)?;
+    f.write_all(bytes)?;
+    f.sync_all()
+}
+
+fn write_synced_private(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    let mut opts = std::fs::OpenOptions::new();
+    opts.write(true).create(true).truncate(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        opts.mode(0o600);
+    }
+    let mut f = opts.open(path)?;
     f.write_all(bytes)?;
     f.sync_all()
 }

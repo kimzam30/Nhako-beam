@@ -17,6 +17,7 @@
   import DeviceOrb from './components/DeviceOrb.svelte';
   import FileStack from './components/FileStack.svelte';
   import IconButton from './components/IconButton.svelte';
+  import PixelBolt from './components/PixelBolt.svelte';
   import Icon from './components/Icon.svelte';
   import Toasts from './components/Toasts.svelte';
   import TransferCard from './components/TransferCard.svelte';
@@ -92,15 +93,25 @@
   // is around ("Open Nhako Beam").
   let fromFileManager = $state<string[]>([]);
   const waiting = $derived(fromFileManager.length > 0 && app.staged.length > 0);
+  let lastSendRequestAt = 0;
   $effect(() => {
     if (!app.native) return;
     let off: (() => void) | undefined;
     let gone = false;
     void onSendRequest(async (paths) => {
-      app.clearStaged();
+      const now = Date.now();
+      // Windows Explorer launches one --send invocation per selected file in rapid succession:
+      // append within 1.5s without waiting for prior stagePaths() to finish.
+      const append = lastSendRequestAt > 0 && now - lastSendRequestAt < 1500;
+      lastSendRequestAt = now;
+      if (!append) app.clearStaged();
       const files = await app.stagePaths(paths);
-      fromFileManager = files.length ? paths : [];
-    }).then((u) => (gone ? u() : (off = u)), (e) => console.warn('"Send with Nhako Beam" is not connected:', message(e)));
+      if (files.length) {
+        fromFileManager = append ? [...new Set([...fromFileManager, ...paths])] : paths;
+      } else if (!append) {
+        fromFileManager = [];
+      }
+    }).then((u) => (gone ? u() : (off = u)), (e) => console.warn('"Send with Beam" is not connected:', message(e)));
     return () => {
       gone = true;
       off?.();
@@ -136,13 +147,9 @@
 
 <main class="pop" data-testid="popover" bind:this={pop}>
   <header class="head" in:springIn={{ y: -8 }}>
-    <svg class="mark" viewBox="0 0 1024 1024" aria-hidden="true">
-      <rect width="1024" height="1024" rx="230" fill="var(--brand-blue)" />
-      <path d="M666.8,242 L794.8,310.8 L610.8,494.8 L722.8,526.8 L265.2,826 L466.8,586 L354.8,554 Z" fill="var(--brand-navy)" />
-      <path d="M648.8,220 L776.8,288.8 L592.8,472.8 L704.8,504.8 L247.2,804 L448.8,564 L336.8,532 Z" fill="var(--brand-yellow)" />
-    </svg>
+    <PixelBolt size={32} framed label="Beam" />
     <div class="who">
-      <strong>{app.selfName || 'Nhako Beam'}</strong>
+      <strong>{app.selfName || 'Beam'}</strong>
       <span class="muted">{status}</span>
     </div>
   </header>
@@ -227,11 +234,6 @@
     display: flex;
     align-items: center;
     gap: var(--space-3);
-  }
-  .mark {
-    width: 32px;
-    height: 32px;
-    flex: none;
   }
   .who {
     display: grid;

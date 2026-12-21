@@ -18,10 +18,17 @@ let cached = null;
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
-    if (url.pathname === '/' && request.method === 'GET') return text(200, 'Nhako Beam wake service');
+    if (url.pathname === '/' && request.method === 'GET') return text(200, 'Beam by Nhako wake service');
     if (url.pathname !== '/wake') return text(404, 'Not found');
     if (request.method !== 'POST') return text(405, 'Use POST');
 
+    if (env.WAKE_SECRET) {
+      const auth = request.headers.get('authorization') || '';
+      if (!(await secretMatches(auth, `Bearer ${env.WAKE_SECRET}`))) return text(401, 'Unauthorized');
+    }
+
+    const contentLength = Number(request.headers.get('content-length') || '0');
+    if (contentLength > 8192) return text(413, 'Too big');
     const raw = await request.text();
     if (raw.length > 8192) return text(413, 'Too big');
     let token;
@@ -44,7 +51,12 @@ export default {
       return text(500, 'FIREBASE_SERVICE_ACCOUNT is not set up');
     }
 
-    const res = await sendWake(account, token);
+    let res;
+    try {
+      res = await sendWake(account, token);
+    } catch {
+      return text(503, 'Firebase did not take the message, try again later');
+    }
     if (res.ok) return new Response(null, { status: 204 });
     // The app was uninstalled or its data cleared: tell the sender to forget the token.
     if (res.status === 404 || res.status === 400) return text(410, 'That device can no longer be woken');
@@ -109,6 +121,22 @@ function b64url(bytes) {
 async function sha256(s) {
   const d = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s)));
   return [...d].map((b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+async function secretMatches(a, b) {
+  const enc = new TextEncoder();
+  const [da, db] = await Promise.all([
+    crypto.subtle.digest('SHA-256', enc.encode(a)),
+    crypto.subtle.digest('SHA-256', enc.encode(b)),
+  ]);
+  const ba = new Uint8Array(da);
+  const bb = new Uint8Array(db);
+  if (typeof crypto.subtle.timingSafeEqual === 'function') {
+    return crypto.subtle.timingSafeEqual(ba, bb);
+  }
+  let diff = 0;
+  for (let i = 0; i < ba.length; i++) diff |= ba[i] ^ bb[i];
+  return diff === 0;
 }
 
 function text(status, body) {

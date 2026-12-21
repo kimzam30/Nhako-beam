@@ -310,6 +310,9 @@
       box-shadow: 0 0 0 6px var(--color-success-subtle);
     }
   }
+  :global([data-reduced='true']) .dot {
+    animation: none;
+  }
   .input-field {
     display: grid;
     gap: var(--space-2);

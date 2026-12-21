@@ -7,7 +7,7 @@
   import { dayLabel, dayStart, formatBytes, isLink, summarize, timeOfDay } from '../lib/format';
   import { springIn, quickOut, springFlip, stagger } from '../lib/motion/transitions';
   import Button from '../components/Button.svelte';
-  import Mascot3D from '../components/Mascot3D.svelte';
+  import PixelBolt from '../components/PixelBolt.svelte';
   import Icon from '../components/Icon.svelte';
   import IconButton from '../components/IconButton.svelte';
 
@@ -87,8 +87,7 @@
     </section>
   {:else}
     <div class="empty" in:springIn={{ delay: 80 }} data-testid="history-empty">
-      <!-- The bolt asleep: nothing sent or received yet. -->
-      <Mascot3D mood="asleep" height={150} width={170} label={t('history.empty')} testid="sleeping-bolt" />
+      <PixelBolt size={96} label={t('history.empty')} testid="sleeping-bolt" />
       <p>{t('history.empty')}</p>
     </div>
   {/each}
