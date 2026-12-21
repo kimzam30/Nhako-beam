@@ -210,7 +210,7 @@
 
   onMount(() => {
     measure();
-    const ro = new ResizeObserver(() => (measure(), draw()));
+    const ro = new ResizeObserver(() => measure());
     if (btns) ro.observe(btns);
     if (tray) ro.observe(tray);
     return () => {

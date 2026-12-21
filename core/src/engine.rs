@@ -340,6 +340,9 @@ pub(crate) struct St {
     /// When each device seen nearby (mDNS or the beacon) was last checked, so announcements
     /// repeating every few seconds don't each start a connection.
     nearby_checked: HashMap<EndpointId, Instant>,
+    /// Peers currently being probed by `check_device`, so rapid wake/network events never
+    /// pile up redundant concurrent 8s QUIC dials to the same peer.
+    checking: HashSet<EndpointId>,
     /// When each device that isn't yours asked to send, over the last minute.
     stranger_offers: HashMap<EndpointId, Vec<Instant>>,
     /// Trust asks from other devices, waiting for an answer here.
@@ -576,6 +579,7 @@ impl Engine {
                 server_problem: None,
                 recorded: HashMap::new(),
                 nearby_checked: HashMap::new(),
+                checking: HashSet::new(),
                 stranger_offers: HashMap::new(),
                 trust_asks: HashMap::new(),
                 trust_asking: HashMap::new(),
@@ -1854,6 +1858,20 @@ impl Engine {
     }
 
     async fn check_device(self, id: EndpointId) {
+        // Deduplicate concurrent probes per peer so rapid wake/mDNS bursts never stack 8s dials.
+        if !self.st().checking.insert(id) {
+            return;
+        }
+        struct CheckGuard {
+            engine: Engine,
+            id: EndpointId,
+        }
+        impl Drop for CheckGuard {
+            fn drop(&mut self) {
+                self.engine.st().checking.remove(&self.id);
+            }
+        }
+        let _guard = CheckGuard { engine: self.clone(), id };
         let me = self.me_info();
         let ext = self.hello_ext_for(&id);
         match net::ping(&self.inner.endpoint, id, me, &ext, Duration::from_secs(8)).await {

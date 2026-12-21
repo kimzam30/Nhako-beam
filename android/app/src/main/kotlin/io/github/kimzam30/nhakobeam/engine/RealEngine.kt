@@ -110,9 +110,11 @@ class RealEngine(private val context: Context, private val scope: CoroutineScope
         }
         // A link stopped (Stop, or its time ran out): its files can close.
         if (event is EngineEvent.LinkShareChanged && event.share == null) closeLinkFiles()
-        // This runs on the engine's own events thread, so when the app falls behind (a burst of
-        // progress) it can wait here rather than drop an event, such as a transfer finishing.
-        if (!_events.tryEmit(event)) runBlocking { _events.emit(event) }
+        // Drop intermediate progress ticks if the UI buffer is full so the Rust event thread
+        // never stalls; state-changing events still wait to guarantee delivery.
+        if (!_events.tryEmit(event) && event !is EngineEvent.TransferProgress) {
+            runBlocking { _events.emit(event) }
+        }
     }
 
     /** Runs a blocking engine call off the main thread, turning its errors into [EngineException]. */

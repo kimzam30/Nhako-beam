@@ -231,21 +231,27 @@ fn notify(app: &AppHandle, engine: &Engine, event: &EngineEvent, notified: &mut 
     };
     match event {
         EngineEvent::Incoming { request } => {
-            if crate::popover::show_incoming(app, true) {
-                return;
-            }
+            // Spawn window creation off the event-forwarding loop so GTK WebView creation never
+            // stalls nhako://event delivery to the main window.
+            let app_clone = app.clone();
             let id = request.id.clone();
+            let title = incoming_title(&name(&request.device_id), request);
             let body = match &request.text {
                 Some(t) => preview(t),
                 None => "Accept to save it in your Beam folder.".into(),
             };
-            shell::notify_with_actions(
-                app,
-                &incoming_title(&name(&request.device_id), request),
-                &body,
-                &[("accept", "Accept"), ("decline", "Decline")],
-                move |app, action| answer_from_notification(app, &id, action),
-            );
+            tauri::async_runtime::spawn(async move {
+                if crate::popover::show_incoming(&app_clone, true) {
+                    return;
+                }
+                shell::notify_with_actions(
+                    &app_clone,
+                    &title,
+                    &body,
+                    &[("accept", "Accept"), ("decline", "Decline")],
+                    move |app, action| answer_from_notification(app, &id, action),
+                );
+            });
         }
         EngineEvent::Transfer { transfer }
             if transfer.direction == TransferDirection::Receive
@@ -254,7 +260,10 @@ fn notify(app: &AppHandle, engine: &Engine, event: &EngineEvent, notified: &mut 
         {
             let auto = engine.devices().iter().any(|d| d.id == transfer.device_id && d.auto_accept);
             if auto {
-                crate::popover::show_incoming(app, false);
+                let app_clone = app.clone();
+                tauri::async_runtime::spawn(async move {
+                    crate::popover::show_incoming(&app_clone, false);
+                });
             }
         }
         // Text from your own devices with "Accept files automatically" on goes straight to the

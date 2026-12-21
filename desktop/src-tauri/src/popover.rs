@@ -158,19 +158,27 @@ pub fn show_incoming<R: Runtime>(app: &AppHandle<R>, _focus: bool) -> bool {
 }
 
 /// Closes and destroys the incoming auto-popup window so it holds zero RAM when idle.
+/// Async + dispatched onto the main thread after returning so destroying the calling WebView
+/// never deadlocks re-entrantly inside GTK/WebKitGTK IPC unwinding.
 #[tauri::command]
-pub fn close_incoming(app: AppHandle) {
-    if let Some(w) = app.get_webview_window(INCOMING_LABEL) {
-        let _ = w.destroy();
-    }
-    app.state::<crate::engine::Host>().sync_foreground(&app);
+pub async fn close_incoming(app: AppHandle) {
+    let app2 = app.clone();
+    let _ = app.run_on_main_thread(move || {
+        if let Some(w) = app2.get_webview_window(INCOMING_LABEL) {
+            let _ = w.destroy();
+        }
+        app2.state::<crate::engine::Host>().sync_foreground(&app2);
+    });
 }
 
-/// "Open Nhako Beam" in the popover.
+/// "Open Beam" in the popover.
 #[tauri::command]
-pub fn open_main(app: AppHandle) {
-    hide(&app);
-    shell::show_window(&app);
+pub async fn open_main(app: AppHandle) {
+    let app2 = app.clone();
+    let _ = app.run_on_main_thread(move || {
+        hide(&app2);
+        shell::show_window(&app2);
+    });
 }
 
 /// Files dropped on the popover but not on a device: the main window asks where to send them.

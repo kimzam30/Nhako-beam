@@ -415,15 +415,22 @@ pub fn take_send_paths(window: tauri::WebviewWindow, shell: State<'_, Shell>, ho
 }
 
 #[tauri::command]
-pub fn get_file_menu(app: AppHandle) -> Result<MenuState, String> {
-    Ok(filemenu::state(&app.path().data_dir().map_err(|e| e.to_string())?))
+pub async fn get_file_menu(app: AppHandle) -> Result<MenuState, String> {
+    let dir = app.path().data_dir().map_err(|e| e.to_string())?;
+    tauri::async_runtime::spawn_blocking(move || filemenu::state(&dir))
+        .await
+        .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
-pub fn set_file_menu(app: AppHandle, on: bool) -> Result<MenuState, String> {
+pub async fn set_file_menu(app: AppHandle, on: bool) -> Result<MenuState, String> {
     let dir = app.path().data_dir().map_err(|e| e.to_string())?;
-    filemenu::set(&dir, on).map_err(|e| format!("Couldn't change the menu: {e}"))?;
-    Ok(filemenu::state(&dir))
+    tauri::async_runtime::spawn_blocking(move || {
+        filemenu::set(&dir, on).map_err(|e| format!("Couldn't change the menu: {e}"))?;
+        Ok(filemenu::state(&dir))
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
@@ -432,19 +439,25 @@ pub fn get_background(shell: State<'_, Shell>) -> bool {
 }
 
 #[tauri::command]
-pub fn set_background(shell: State<'_, Shell>, on: bool) {
+pub async fn set_background(app: AppHandle, on: bool) {
+    let shell = app.state::<Shell>();
     shell.keep_running.store(on, Ordering::Relaxed);
-    shell.save();
+    let _ = tauri::async_runtime::spawn_blocking(move || {
+        app.state::<Shell>().save();
+    })
+    .await;
 }
 
 /// Opens a web page in the default browser (the licenses screen links to each project).
 #[tauri::command]
-pub fn open_link(app: AppHandle, url: String) -> Result<(), String> {
+pub async fn open_link(app: AppHandle, url: String) -> Result<(), String> {
     use tauri_plugin_opener::OpenerExt;
     if !(url.starts_with("https://") || url.starts_with("http://")) {
         return Err("Only web links can be opened.".into());
     }
-    app.opener().open_url(url, None::<&str>).map_err(|e| e.to_string())
+    tauri::async_runtime::spawn_blocking(move || app.opener().open_url(url, None::<&str>).map_err(|e| e.to_string()))
+        .await
+        .map_err(|e| e.to_string())?
 }
 
 /// Whether nearby devices can reach this PC through Windows Firewall: false without Nhako Beam's

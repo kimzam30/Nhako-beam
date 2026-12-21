@@ -16,6 +16,7 @@ import io.github.kimzam30.nhakobeam.model.TransferDirection
 import io.github.kimzam30.nhakobeam.model.TransferStatus
 import io.github.kimzam30.nhakobeam.state.AppState
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -195,7 +196,8 @@ class Background(private val context: Context, private val app: AppState, privat
             else -> {}
         }
         if (e is EngineEvent.DeviceChanged || e is EngineEvent.DeviceLost || e is EngineEvent.Paired || e is EngineEvent.SnapshotEvent) {
-            DirectShare.update(context, app.devices)
+            val snapshot = app.devices.toList()
+            scope.launch(Dispatchers.IO) { DirectShare.update(context, snapshot) }
         }
         // Requests that were answered, withdrawn or timed out lose their notification.
         val open = app.requests.map { it.id }.toSet()

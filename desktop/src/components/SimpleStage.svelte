@@ -26,7 +26,6 @@
     laptop: 'laptop',
   };
 
-  let meshCanvas: HTMLCanvasElement | undefined = $state();
   let fieldEl: HTMLDivElement | undefined = $state();
   let jiggleMap = $state<Record<string, number>>({});
   let draggingId = $state<string | null>(null);
@@ -267,86 +266,9 @@
       },
     };
   }
-
-  // Subtle atmospheric liquid-light backdrop on a tiny 240x160 GPU-upscaled canvas (~12fps).
-  // Re-triggers automatically when app.still, prefs.reducedMotion, or prefs.dark changes.
-  $effect(() => {
-    const canvas = meshCanvas;
-    if (!canvas) return;
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return;
-
-    const reduced = prefs.reducedMotion;
-    const still = app.still;
-    const isDark = prefs.dark;
-
-    // A soft ambient radial mist looks identical at 240x160 upscaled by the GPU while cutting pixel fill by ~30x.
-    const w = 240;
-    const h = 160;
-    if (canvas.width !== w || canvas.height !== h) {
-      canvas.width = w;
-      canvas.height = h;
-    }
-
-    let raf = 0;
-    let lastDraw = 0;
-    const FRAME_MS = 80; // ~12.5fps is silky for slow atmospheric light drift and keeps WebKitGTK < 1% CPU
-
-    const draw = (now: number) => {
-      const paused = reduced || still || document.hidden;
-      if (!paused && lastDraw > 0 && now - lastDraw < FRAME_MS) {
-        raf = requestAnimationFrame(draw);
-        return;
-      }
-      lastDraw = now;
-      const t = paused ? 0 : now * 0.00026;
-      const lobes = isDark
-        ? [
-            { r: 0.64, cx: 0.26, cy: 0.32, dx: 0.16, dy: 0.12, sx: 1.0, sy: 0.8, col: 'rgba(30, 110, 235, 0.13)' },
-            { r: 0.58, cx: 0.76, cy: 0.56, dx: 0.15, dy: 0.14, sx: -0.75, sy: 1.05, col: 'rgba(72, 96, 196, 0.11)' },
-            { r: 0.50, cx: 0.46, cy: 0.70, dx: 0.17, dy: 0.10, sx: 0.55, sy: -0.85, col: 'rgba(42, 152, 210, 0.08)' },
-          ]
-        : [
-            { r: 0.62, cx: 0.28, cy: 0.34, dx: 0.16, dy: 0.12, sx: 1.0, sy: 0.8, col: 'rgba(10, 132, 255, 0.085)' },
-            { r: 0.58, cx: 0.74, cy: 0.58, dx: 0.14, dy: 0.15, sx: -0.7, sy: 1.1, col: 'rgba(120, 145, 255, 0.075)' },
-            { r: 0.52, cx: 0.48, cy: 0.68, dx: 0.18, dy: 0.10, sx: 0.6, sy: -0.9, col: 'rgba(90, 200, 250, 0.065)' },
-          ];
-
-      ctx.clearRect(0, 0, w, h);
-      const dim = Math.max(w, h);
-      for (let i = 0; i < lobes.length; i++) {
-        const l = lobes[i]!;
-        const x = w * (l.cx + Math.sin(t * l.sx + i * 2.1) * l.dx);
-        const y = h * (l.cy + Math.cos(t * l.sy + i * 1.7) * l.dy);
-        const rad = dim * l.r * (1 + 0.08 * Math.sin(t * 1.2 + i));
-        const g = ctx.createRadialGradient(x, y, 0, x, y, rad);
-        g.addColorStop(0, l.col);
-        g.addColorStop(1, 'rgba(0, 0, 0, 0)');
-        ctx.fillStyle = g;
-        ctx.fillRect(0, 0, w, h);
-      }
-      if (!paused) raf = requestAnimationFrame(draw);
-    };
-
-    const kick = () => {
-      cancelAnimationFrame(raf);
-      lastDraw = 0;
-      raf = requestAnimationFrame(draw);
-    };
-    kick();
-    const onVis = () => {
-      if (!document.hidden) kick();
-    };
-    document.addEventListener('visibilitychange', onVis);
-    return () => {
-      cancelAnimationFrame(raf);
-      document.removeEventListener('visibilitychange', onVis);
-    };
-  });
 </script>
 
 <div class="stage" class:compact data-testid="radar" data-stage="simple">
-  <canvas class="ambient-mesh" bind:this={meshCanvas} aria-hidden="true"></canvas>
 
   {#if orderedDevices.length === 0}
     <div class="center-bolt" aria-hidden="true">
@@ -432,15 +354,19 @@
     flex-direction: column;
     padding: 88px var(--space-5) calc(var(--panel-shown, 168px) + var(--space-3));
     overflow-y: auto;
-    background: var(--color-canvas);
+    /* Pure CSS atmospheric liquid-light backdrop: zero JS timers, zero canvas repaints, 0% idle CPU */
+    background:
+      radial-gradient(62% 58% at 28% 34%, rgba(10, 132, 255, 0.085) 0%, transparent 100%),
+      radial-gradient(58% 54% at 74% 58%, rgba(120, 145, 255, 0.075) 0%, transparent 100%),
+      radial-gradient(52% 48% at 48% 68%, rgba(90, 200, 250, 0.065) 0%, transparent 100%),
+      var(--color-canvas);
   }
-  .ambient-mesh {
-    position: absolute;
-    inset: 0;
-    width: 100%;
-    height: 100%;
-    pointer-events: none;
-    z-index: 0;
+  :global([data-theme='dark']) .stage {
+    background:
+      radial-gradient(64% 60% at 26% 32%, rgba(30, 110, 235, 0.14) 0%, transparent 100%),
+      radial-gradient(58% 54% at 76% 56%, rgba(72, 96, 196, 0.11) 0%, transparent 100%),
+      radial-gradient(50% 46% at 46% 70%, rgba(42, 152, 210, 0.08) 0%, transparent 100%),
+      var(--color-canvas);
   }
   .center-bolt {
     position: relative;
@@ -541,28 +467,34 @@
     outline-offset: 4px;
     border-radius: var(--radius-md);
   }
-  /* True Apple Liquid Glass medallion with directional specular rim (GPU-only, zero CPU backdrop-filter) */
+  /* True Apple Liquid Glass medallion with crisp border rim (zero backdrop-filter or mask-composite churn) */
   .orb {
     position: relative;
     width: var(--orb-size, 90px);
     height: var(--orb-size, 90px);
     border-radius: 50%;
+    border: 1px solid rgba(15, 23, 42, 0.09);
     display: grid;
     place-items: center;
     background:
       radial-gradient(circle at 32% 24%, rgba(255, 255, 255, 0.72) 0%, rgba(255, 255, 255, 0) 54%),
-      linear-gradient(148deg, rgba(255, 255, 255, 0.88) 0%, rgba(242, 245, 251, 0.78) 100%);
+      linear-gradient(148deg, rgba(255, 255, 255, 0.90) 0%, rgba(242, 245, 251, 0.80) 100%);
     box-shadow:
-      0 14px 28px -12px rgba(0, 0, 0, 0.22),
-      0 3px 10px -2px rgba(0, 0, 0, 0.12),
-      inset 0 1px 0.5px rgba(255, 255, 255, 0.55),
-      inset 0 -1px 0.5px rgba(0, 0, 0, 0.08);
+      0 14px 28px -12px rgba(0, 0, 0, 0.20),
+      0 3px 10px -2px rgba(0, 0, 0, 0.10),
+      inset 0 1px 1px rgba(255, 255, 255, 0.80),
+      inset 0 -1px 0.5px rgba(0, 0, 0, 0.06);
     color: var(--color-text-primary);
-    animation: dropletAlive var(--jiggle-dur, 7.2s) ease-in-out var(--jiggle-delay, 0s) infinite;
+    transition: background-color var(--duration-fast) ease, box-shadow 0.24s ease, transform 0.24s cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  .bubble-item:hover:not(.dragging):not(.offline) .orb {
+    animation: jellySettle 0.52s cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  .bubble-item.dragging .orb {
     will-change: transform;
-    transition: background-color var(--duration-fast) ease, box-shadow 0.24s ease;
   }
   :global([data-theme='dark']) .orb {
+    border-color: rgba(255, 255, 255, 0.14);
     background:
       radial-gradient(circle at 32% 24%, rgba(255, 255, 255, 0.16) 0%, rgba(255, 255, 255, 0) 56%),
       linear-gradient(148deg, rgba(255, 255, 255, 0.11) 0%, rgba(255, 255, 255, 0.05) 100%);
@@ -572,21 +504,9 @@
       inset 0 1px 0.5px rgba(255, 255, 255, 0.26),
       inset 0 -1px 0.5px rgba(255, 255, 255, 0.05);
   }
-  .orb::before {
-    content: '';
-    position: absolute;
-    inset: 0;
-    border-radius: inherit;
-    padding: 1px;
-    background: linear-gradient(145deg, rgba(255, 255, 255, 0.34) 0%, rgba(255, 255, 255, 0.05) 45%, rgba(0, 0, 0, 0.08) 100%);
-    -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
-    mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
-    -webkit-mask-composite: xor;
-    mask-composite: exclude;
-    pointer-events: none;
-  }
   .bubble-item.selected .orb,
   .bubble-item.drop-over .orb {
+    border-color: var(--color-accent);
     background: color-mix(in srgb, var(--color-accent) 18%, var(--color-surface));
     box-shadow:
       0 0 0 2px var(--color-accent),
@@ -596,25 +516,11 @@
   .orb.jiggle {
     animation: jellySettle 0.56s cubic-bezier(0.22, 1, 0.36, 1);
   }
-  @keyframes dropletAlive {
-    0%, 100% {
-      transform: translate3d(0, 0, 0) scale(1, 1);
-    }
-    25% {
-      transform: translate3d(0, -1px, 0) scale(1.014, 0.988);
-    }
-    50% {
-      transform: translate3d(0, 0.5px, 0) scale(0.99, 1.013);
-    }
-    75% {
-      transform: translate3d(0, -0.5px, 0) scale(1.009, 0.993);
-    }
-  }
   @keyframes jellySettle {
     0%   { transform: scale(1, 1); }
-    20%  { transform: scale(1.09, 0.92); }
-    45%  { transform: scale(0.95, 1.06); }
-    70%  { transform: scale(1.03, 0.98); }
+    20%  { transform: scale(1.08, 0.93); }
+    45%  { transform: scale(0.96, 1.05); }
+    70%  { transform: scale(1.02, 0.99); }
     100% { transform: scale(1, 1); }
   }
   :global([data-reduced='true']) .orb,
