@@ -260,34 +260,27 @@ fun SimpleStage(
         val isCompact = maxWidth < 600.dp
         val metrics = adaptiveMetrics(orderedDevices.size, isCover, isCompact)
 
-        // Quiet atmospheric liquid-light backdrop (no wireframe rings, no neon glow).
+        // Quiet atmospheric liquid-light backdrop (no wireframe rings, no neon glow; zero list/Triple churn per frame).
+        val lobeColor0 = remember(isDark) { if (isDark) Color(0xFF1E6EEB).copy(alpha = 0.14f) else Color(0xFF0A84FF).copy(alpha = 0.085f) }
+        val lobeColor1 = remember(isDark) { if (isDark) Color(0xFF4860C4).copy(alpha = 0.11f) else Color(0xFF7891FF).copy(alpha = 0.075f) }
+        val lobeColor2 = remember(isDark) { if (isDark) Color(0xFF2A98D2).copy(alpha = 0.08f) else Color(0xFF5AC8FA).copy(alpha = 0.065f) }
+        val stop0 = remember(lobeColor0) { listOf(lobeColor0, Color.Transparent) }
+        val stop1 = remember(lobeColor1) { listOf(lobeColor1, Color.Transparent) }
+        val stop2 = remember(lobeColor2) { listOf(lobeColor2, Color.Transparent) }
         Canvas(Modifier.fillMaxSize()) {
             val t = clock * 0.28f
             val dim = maxOf(size.width, size.height)
-            val lobes = if (isDark) {
-                listOf(
-                    Triple(Offset(size.width * (0.26f + 0.14f * sin(t)), size.height * (0.32f + 0.10f * cos(t * 0.8f))), dim * 0.64f, Color(0xFF1E6EEB).copy(alpha = 0.14f)),
-                    Triple(Offset(size.width * (0.76f + 0.13f * sin(-t * 0.75f + 2.1f)), size.height * (0.56f + 0.12f * cos(t * 1.05f + 1.7f))), dim * 0.58f, Color(0xFF4860C4).copy(alpha = 0.11f)),
-                    Triple(Offset(size.width * (0.46f + 0.15f * sin(t * 0.55f + 4.2f)), size.height * (0.70f + 0.09f * cos(-t * 0.85f + 3.4f))), dim * 0.50f, Color(0xFF2A98D2).copy(alpha = 0.08f)),
-                )
-            } else {
-                listOf(
-                    Triple(Offset(size.width * (0.28f + 0.14f * sin(t)), size.height * (0.34f + 0.10f * cos(t * 0.8f))), dim * 0.62f, Color(0xFF0A84FF).copy(alpha = 0.085f)),
-                    Triple(Offset(size.width * (0.74f + 0.13f * sin(-t * 0.7f + 2.1f)), size.height * (0.58f + 0.12f * cos(t * 1.1f + 1.7f))), dim * 0.58f, Color(0xFF7891FF).copy(alpha = 0.075f)),
-                    Triple(Offset(size.width * (0.48f + 0.15f * sin(t * 0.6f + 4.2f)), size.height * (0.68f + 0.09f * cos(-t * 0.9f + 3.4f))), dim * 0.52f, Color(0xFF5AC8FA).copy(alpha = 0.065f)),
-                )
-            }
-            for ((center, radius, color) in lobes) {
-                drawCircle(
-                    brush = Brush.radialGradient(
-                        colors = listOf(color, Color.Transparent),
-                        center = center,
-                        radius = radius,
-                    ),
-                    radius = radius,
-                    center = center,
-                )
-            }
+            val c0 = Offset(size.width * (0.27f + 0.14f * sin(t)), size.height * (0.33f + 0.10f * cos(t * 0.8f)))
+            val r0 = dim * 0.63f
+            drawCircle(Brush.radialGradient(stop0, c0, r0), r0, c0)
+
+            val c1 = Offset(size.width * (0.75f + 0.13f * sin(-t * 0.72f + 2.1f)), size.height * (0.57f + 0.12f * cos(t * 1.08f + 1.7f)))
+            val r1 = dim * 0.58f
+            drawCircle(Brush.radialGradient(stop1, c1, r1), r1, c1)
+
+            val c2 = Offset(size.width * (0.47f + 0.15f * sin(t * 0.58f + 4.2f)), size.height * (0.69f + 0.09f * cos(-t * 0.88f + 3.4f)))
+            val r2 = dim * 0.51f
+            drawCircle(Brush.radialGradient(stop2, c2, r2), r2, c2)
         }
 
         if (orderedDevices.isEmpty()) {

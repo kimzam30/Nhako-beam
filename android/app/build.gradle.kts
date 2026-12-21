@@ -47,8 +47,8 @@ android {
         applicationId = "io.github.kimzam30.nhakobeam"
         minSdk = 26
         targetSdk = 37
-        versionCode = 5
-        versionName = "2.0.0"
+        versionCode = 6
+        versionName = "2.0.1"
         buildConfigField("boolean", "FROM_STORE", fdroid.toString())
     }
 
