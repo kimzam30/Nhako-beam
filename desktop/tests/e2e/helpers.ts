@@ -1,22 +1,28 @@
 import { expect, type Page } from '@playwright/test';
 
 /** Skips onboarding, opens home, speeds up the mock engine and waits for devices. */
-export async function ready(page: Page, opts: { speed?: number; name?: string } = {}) {
+export async function ready(page: Page, opts: { speed?: number; name?: string; stage?: 'simple' | 'room' } = {}) {
   // A phone-shaped window's room holds 5 places: pick the pretend engine's devices, so tests know which.
   const size = page.viewportSize();
   const picks = size && size.height >= size.width ? ['d-aisyah', 'd-studio', 'd-phone', 'd-tablet'] : null;
-  await page.addInitScript(([name, roomPicked]) => {
+  await page.addInitScript(([name, roomPicked, homeStage]) => {
     try {
-      if (!localStorage.getItem('nhako.prefs.v1')) localStorage.setItem('nhako.prefs.v1', JSON.stringify({ roomPicked }));
+      if (!localStorage.getItem('nhako.prefs.v1')) {
+        localStorage.setItem('nhako.prefs.v1', JSON.stringify({ roomPicked, ...(homeStage ? { homeStage } : {}) }));
+      }
       localStorage.setItem('nhako.app.v1', JSON.stringify({ onboarded: true, selfName: name, saveLocation: 'Downloads/Nhako Beam' }));
     } catch {
       // ignore
     }
-  }, [opts.name ?? 'Test device', picks] as const);
+  }, [opts.name ?? 'Test device', picks, opts.stage ?? null] as const);
   await page.goto('/');
   await expect(page.getByTestId('home')).toBeVisible();
   await page.evaluate((s) => ((window as any).__nhako.app.engine.speedScale = s), opts.speed ?? 1);
   await expect(page.getByTestId('orb-d-studio')).toBeVisible();
+}
+
+export async function settingsTab(page: Page, tab: 'general' | 'devices' | 'appearance' | 'network' | 'about') {
+  await page.getByTestId(`settings-tab-${tab}`).click();
 }
 
 export async function sim(page: Page, id: string) {

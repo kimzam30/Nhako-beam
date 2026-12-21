@@ -90,6 +90,7 @@ for (const scheme of ['light', 'dark'] as const) {
       await ready(page);
       await page.getByTestId('open-settings').click();
       await scan(page, 'settings');
+      await page.getByTestId('settings-tab-about').click();
       await page.getByTestId('open-licenses').click();
       await scan(page, 'licenses');
       await page.goto('/');

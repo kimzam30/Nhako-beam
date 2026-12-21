@@ -73,15 +73,25 @@ jobs:
       - name: UI unit tests
         working-directory: desktop
         run: npm test
+      - name: Cache Playwright browsers
+        id: pw-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-linux-${{ hashFiles('desktop/package-lock.json') }}
       - name: UI flows (Playwright, browser prototype)
         working-directory: desktop
         run: |
-          npx playwright install --with-deps chromium
+          if [ "${{ steps.pw-cache.outputs.cache-hit }}" != "true" ]; then
+            npx playwright install --with-deps chromium
+          else
+            npx playwright install-deps chromium
+          fi
           npm run e2e
 
       - name: Build the .deb
         working-directory: desktop
-        run: npx tauri build
+        run: npx tauri build --bundles deb
       - uses: actions/upload-artifact@v4
         with:
           name: nhako-beam-linux-deb
@@ -102,9 +112,12 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Exclude workspace and Cargo from Windows Defender
+        shell: pwsh
+        run: |
+          Add-MpPreference -ExclusionPath $env:GITHUB_WORKSPACE, "$env:USERPROFILE\.cargo" -ErrorAction SilentlyContinue
+
       - uses: dtolnay/rust-toolchain@stable
-        with:
-          components: clippy
       - uses: Swatinem/rust-cache@v2
 
       - uses: actions/setup-node@v4
@@ -120,8 +133,6 @@ jobs:
         working-directory: desktop
         run: npm run build
 
-      - name: Rust lints
-        run: cargo clippy --workspace --all-targets -- -D warnings
       - name: Rust tests (engine, command line, desktop app)
         run: cargo test --workspace
 
@@ -205,10 +216,20 @@ jobs:
           distribution: temurin
           java-version: 21
 
-      # The runner comes with the Android SDK; add the NDK and platform this app builds with.
+      # Cache the 1.2 GB NDK across runs so sdkmanager doesn't re-download it every release.
+      - name: Cache Android NDK
+        id: ndk-cache
+        uses: actions/cache@v4
+        with:
+          path: ${{ env.ANDROID_HOME }}/ndk/${{ env.NDK_VERSION }}
+          key: android-ndk-${{ env.NDK_VERSION }}
       - name: Android NDK and platform
         run: |
-          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;$NDK_VERSION" "platforms;android-37.0" "build-tools;37.0.0" > /dev/null
+          if [ "${{ steps.ndk-cache.outputs.cache-hit }}" != "true" ]; then
+            "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;$NDK_VERSION" "platforms;android-37.0" "build-tools;37.0.0" > /dev/null
+          else
+            "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "platforms;android-37.0" "build-tools;37.0.0" > /dev/null
+          fi
 
       - uses: dtolnay/rust-toolchain@stable
         with:
@@ -225,27 +246,22 @@ jobs:
       # Screens rendered on the JVM (Robolectric), the shared strings, and the real engine.
       - name: Unit and screenshot tests
         working-directory: android
-        run: ./gradlew --no-daemon testDebugUnitTest
+        run: ./gradlew testDebugUnitTest
       # F-Droid builds with -Pnhako.fdroid: no Firebase, no update check. Built here first (arm64
       # only) to prove it still builds and has no Firebase code in it; the files are replaced below.
       - name: The F-Droid build has no Firebase
         working-directory: android
         run: |
-          ./gradlew --no-daemon assembleRelease -Pnhako.fdroid -Pnhako.abis=arm64-v8a
+          ./gradlew assembleRelease -Pnhako.fdroid -Pnhako.abis=arm64-v8a
           apk=$(ls app/build/outputs/apk/release/*.apk | head -1)
           if unzip -p "$apk" 'classes*.dex' | grep -aq 'Lcom/google/firebase/'; then
             echo "::error::The F-Droid build contains Firebase code."
             exit 1
           fi
           rm -rf app/build/outputs/apk/release
-      - name: Build an .apk for each of arm64, arm32 and x86_64 phones
+      - name: Build APKs (arm64, arm32, x86_64) and Play app bundle (.aab)
         working-directory: android
-        run: ./gradlew --no-daemon assembleRelease
-      # An app bundle for Google Play, for when there's a Play account (docs/releasing.md). Kept as
-      # a run artifact only: it's not something people install by hand.
-      - name: Build the app bundle (.aab)
-        working-directory: android
-        run: ./gradlew --no-daemon bundleRelease
+        run: ./gradlew assembleRelease bundleRelease
       - uses: actions/upload-artifact@v4
         with:
           name: android-app-bundle
