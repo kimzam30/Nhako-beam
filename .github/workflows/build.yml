@@ -259,9 +259,14 @@ jobs:
             exit 1
           fi
           rm -rf app/build/outputs/apk/release
-      - name: Build APKs (arm64, arm32, x86_64) and Play app bundle (.aab)
+      - name: Build APKs (arm64, arm32, x86_64)
         working-directory: android
-        run: ./gradlew assembleRelease bundleRelease
+        run: ./gradlew assembleRelease
+      # Keep bundleRelease in a separate invocation so AGP's bundle task doesn't disable ABI splits
+      # for assembleRelease; the warm Gradle daemon keeps this fast.
+      - name: Build Play app bundle (.aab)
+        working-directory: android
+        run: ./gradlew bundleRelease
       - uses: actions/upload-artifact@v4
         with:
           name: android-app-bundle
