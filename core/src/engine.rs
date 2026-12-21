@@ -343,6 +343,9 @@ pub(crate) struct St {
     /// Peers currently being probed by `check_device`, so rapid wake/network events never
     /// pile up redundant concurrent 8s QUIC dials to the same peer.
     checking: HashSet<EndpointId>,
+    /// Peers that requested another probe while one was already in flight (e.g. `rescan()`),
+    /// coalesced into a single follow-up probe when the current one finishes.
+    recheck: HashSet<EndpointId>,
     /// When each device that isn't yours asked to send, over the last minute.
     stranger_offers: HashMap<EndpointId, Vec<Instant>>,
     /// Trust asks from other devices, waiting for an answer here.
@@ -580,6 +583,7 @@ impl Engine {
                 recorded: HashMap::new(),
                 nearby_checked: HashMap::new(),
                 checking: HashSet::new(),
+                recheck: HashSet::new(),
                 stranger_offers: HashMap::new(),
                 trust_asks: HashMap::new(),
                 trust_asking: HashMap::new(),
@@ -1858,9 +1862,14 @@ impl Engine {
     }
 
     async fn check_device(self, id: EndpointId) {
-        // Deduplicate concurrent probes per peer so rapid wake/mDNS bursts never stack 8s dials.
-        if !self.st().checking.insert(id) {
-            return;
+        // Deduplicate concurrent probes per peer so rapid wake/mDNS bursts never stack 8s dials,
+        // while coalescing any probe requested mid-flight (such as rescan()) into one follow-up.
+        {
+            let mut st = self.st();
+            if !st.checking.insert(id) {
+                st.recheck.insert(id);
+                return;
+            }
         }
         struct CheckGuard {
             engine: Engine,
@@ -1868,21 +1877,28 @@ impl Engine {
         }
         impl Drop for CheckGuard {
             fn drop(&mut self) {
-                self.engine.st().checking.remove(&self.id);
+                let mut st = self.engine.st();
+                st.checking.remove(&self.id);
+                st.recheck.remove(&self.id);
             }
         }
         let _guard = CheckGuard { engine: self.clone(), id };
-        let me = self.me_info();
-        let ext = self.hello_ext_for(&id);
-        match net::ping(&self.inner.endpoint, id, me, &ext, Duration::from_secs(8)).await {
-            Ok((info, theirs, route)) => {
-                self.note_wake(&id, &theirs);
-                self.note_circle(&id, &theirs);
-                self.note_peer(id, info, route);
+        loop {
+            let me = self.me_info();
+            let ext = self.hello_ext_for(&id);
+            match net::ping(&self.inner.endpoint, id, me, &ext, Duration::from_secs(8)).await {
+                Ok((info, theirs, route)) => {
+                    self.note_wake(&id, &theirs);
+                    self.note_circle(&id, &theirs);
+                    self.note_peer(id, info, route);
+                }
+                Err(err) => {
+                    debug!(peer = %id.fmt_short(), %err, "device check failed");
+                    self.mark_unreachable(&id);
+                }
             }
-            Err(err) => {
-                debug!(peer = %id.fmt_short(), %err, "device check failed");
-                self.mark_unreachable(&id);
+            if !self.st().recheck.remove(&id) {
+                break;
             }
         }
     }
