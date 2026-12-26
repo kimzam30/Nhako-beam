@@ -153,7 +153,7 @@ fun DeviceOrb(
 
     Column(
         modifier
-            .alpha(if (offline) 0.5f else if (asleep) 0.8f else 1f)
+            .alpha(if (offline) 0.5f else 1f)
             .semantics { contentDescription = "$name, $status" }
             .then(
                 if (onClick != null && !offline) {

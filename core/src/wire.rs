@@ -26,6 +26,8 @@ pub mod close {
     /// Stopped after an error both sides know about. The close reason says which:
     /// `integrity`, `fileChanged`, `permission` or `unknown`.
     pub const FAILED: VarInt = VarInt::from_u32(5);
+    /// Data stream stopped moving while the control stream stayed open: triggers reconnect.
+    pub const STALLED: VarInt = VarInt::from_u32(6);
 }
 
 /// Stream reset code used when the sender stops a data stream for a pause.

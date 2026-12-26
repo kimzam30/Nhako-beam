@@ -64,7 +64,7 @@ object Copy {
         "home.action.clipboard" to "Clipboard",
         "home.orb.you" to "This device",
         "home.orb.offline" to "Offline",
-        "home.orb.asleep" to "Asleep",
+        "home.orb.asleep" to "Ready",
         "home.banner.offline" to "You're offline. Nearby devices will appear when you reconnect.",
         "home.banner.discoveryBlocked" to "Can't look for nearby devices. Check that local network access is allowed.",
         "home.banner.discoveryBlocked.fix" to "Fix this",

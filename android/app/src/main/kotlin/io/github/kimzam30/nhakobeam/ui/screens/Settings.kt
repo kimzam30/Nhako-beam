@@ -204,7 +204,6 @@ fun SettingsScreen(app: AppState, prefs: Prefs, scroll: androidx.compose.foundat
                                 )
                                 BasicText(
                                     when {
-                                        app.alwaysReady -> "My Circle · Always-on listener active"
                                         app.wakeReady -> "My Circle · Ready via FCM Wake"
                                         else -> "My Circle · Open app to receive"
                                     },
@@ -230,7 +229,6 @@ fun SettingsScreen(app: AppState, prefs: Prefs, scroll: androidx.compose.foundat
 
             Section(1, t("settings.section.receiving")) {
                 Column(verticalArrangement = Arrangement.spacedBy(NhakoSpace.s4)) {
-                    SettingsGroup { AlwaysReadySetting(app) }
                     SettingsGroup(padding = androidx.compose.foundation.layout.PaddingValues(horizontal = NhakoSpace.s2, vertical = NhakoSpace.s2)) {
                         Column(verticalArrangement = Arrangement.spacedBy(NhakoSpace.s5)) {
                             WhoCanSendSetting(app)
@@ -571,7 +569,7 @@ fun SettingsScreen(app: AppState, prefs: Prefs, scroll: androidx.compose.foundat
                                     .fillMaxWidth()
                                     .clip(RoundedCornerShape(14.dp))
                                     .background(if (active) c.accent.copy(alpha = 0.16f) else androidx.compose.ui.graphics.Color.Transparent)
-                                    .selectable(selected = active, role = androidx.compose.ui.semantics.Role.Tab, onClick = withTap { scope.launch { pagerState.scrollToPage(idx) } })
+                                    .selectable(selected = active, role = androidx.compose.ui.semantics.Role.Tab, onClick = withTap { scope.launch { pagerState.animateScrollToPage(idx) } })
                                     .padding(horizontal = 16.dp, vertical = 13.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -606,7 +604,7 @@ fun SettingsScreen(app: AppState, prefs: Prefs, scroll: androidx.compose.foundat
                                     .weight(1f)
                                     .clip(RoundedCornerShape(11.dp))
                                     .background(if (active) c.accent.copy(alpha = 0.16f) else androidx.compose.ui.graphics.Color.Transparent)
-                                    .selectable(selected = active, role = androidx.compose.ui.semantics.Role.Tab, onClick = withTap { scope.launch { pagerState.scrollToPage(idx) } })
+                                    .selectable(selected = active, role = androidx.compose.ui.semantics.Role.Tab, onClick = withTap { scope.launch { pagerState.animateScrollToPage(idx) } })
                                     .padding(vertical = 7.dp, horizontal = 2.dp),
                                 horizontalAlignment = Alignment.CenterHorizontally,
                                 verticalArrangement = Arrangement.spacedBy(3.dp),
@@ -670,37 +668,6 @@ private fun DiagnosticsRow(app: AppState) {
             label = "diagnostics icon",
         ) { done ->
             PhIcon(if (done) "check" else "copy", size = 18.dp, tint = if (done) c.success else c.textTertiary)
-        }
-    }
-}
-
-/**
- * Settings > Receiving > Always ready to receive (platform/ReceiverService.kt), and under it, while
- * Android still limits the app in the background, a way to allow it. Checked again each time the
- * screen comes back (from Android's prompt).
- */
-@Composable
-private fun AlwaysReadySetting(app: AppState) {
-    val c = Nhako.colors
-    var allowed by remember { mutableStateOf(app.platform.backgroundAllowed()) }
-    LifecycleResumeEffect(Unit) {
-        allowed = app.platform.backgroundAllowed()
-        onPauseOrDispose {}
-    }
-    Column {
-        NToggle(app.alwaysReady, t("settings.receive.always"), { app.changeAlwaysReady(it) }, hint = "Keep a background listener running (optional).")
-        AnimatedVisibility(app.alwaysReady && !allowed, enter = expandVertically(NhakoMotion.smooth.spec()) + fadeIn(), exit = shrinkVertically(tween(NhakoMotion.Duration.fast)) + fadeOut()) {
-            Column {
-                SettingsSep()
-                Row(Modifier.fillMaxWidth().padding(vertical = NhakoSpace.s4), verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(NhakoSpace.s1)) {
-                        BasicText(t("settings.receive.battery"), style = NhakoType.body.style(c.textPrimary))
-                        BasicText(t("settings.receive.battery.hint"), style = NhakoType.footnote.style(c.textSecondary))
-                    }
-                    Spacer(Modifier.width(NhakoSpace.s3))
-                    NButton(t("settings.receive.battery.allow"), { app.platform.allowBackground() }, variant = ButtonVariant.Secondary, size = ButtonSize.Sm, icon = "battery-charging")
-                }
-            }
         }
     }
 }

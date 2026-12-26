@@ -63,7 +63,7 @@ export const copy = {
   'home.action.clipboard': 'Clipboard',
   'home.orb.you': 'This device',
   'home.orb.offline': 'Offline',
-  'home.orb.asleep': 'Asleep',
+  'home.orb.asleep': 'Ready',
   'home.banner.offline': "You're offline. Nearby devices will appear when you reconnect.",
   'home.banner.discoveryBlocked': "Can't look for nearby devices. Check that local network access is allowed.",
   'home.banner.discoveryBlocked.fix': 'Fix this',

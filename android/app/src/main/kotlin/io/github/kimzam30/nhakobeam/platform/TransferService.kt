@@ -55,7 +55,7 @@ class TransferService : Service() {
         // is stopped before it does. So it always does, even when a send already ended (refused in
         // a few milliseconds), and only then steps aside.
         try {
-            ServiceCompat.startForeground(this, Notifier.PROGRESS_ID, notification ?: nhako.notifier.always(), type)
+            ServiceCompat.startForeground(this, Notifier.PROGRESS_ID, notification ?: nhako.notifier.ready(woken = false, minutesLeft = 1), type)
         } catch (e: RuntimeException) {
             // Android refused (its daily time for this kind of service ran out). The transfer still
             // runs while Android keeps us around; the next one tries again.

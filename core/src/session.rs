@@ -33,6 +33,14 @@ const WRITE_BUF: usize = 1024 * 1024;
 const FINISHING_AT_ONCE: usize = 8;
 const TICK: Duration = Duration::from_millis(250);
 
+/// Returns how long a transfer may sit with zero progress before closing and reconnecting.
+fn stall_limit(base: Duration, ever_moved: bool) -> Duration {
+    if base.is_zero() {
+        return Duration::ZERO;
+    }
+    if ever_moved { base * 3 } else { base }
+}
+
 #[derive(Debug)]
 pub(crate) enum End {
     Done,
@@ -369,6 +377,9 @@ pub(crate) async fn run_sender(
     let mut pump = Some(start_pump(&e, &conn, id, &files, &start, None));
     let mut paused: Option<Side> = None;
     let mut tick = tokio::time::interval(TICK);
+    let mut last_done: u64 = have.iter().sum();
+    let mut ever_moved = last_done > 0;
+    let mut last_progress_at = tokio::time::Instant::now();
 
     loop {
         tokio::select! {
@@ -381,6 +392,7 @@ pub(crate) async fn run_sender(
                 },
                 Some(Cmd::Resume) => if paused.is_some() {
                     paused = None;
+                    last_progress_at = tokio::time::Instant::now();
                     let _ = wire::write_frame(&mut ctrl, &Ctrl::Resume).await;
                     set_paused(&e, &id, None, None);
                 },
@@ -409,6 +421,12 @@ pub(crate) async fn run_sender(
                         let i = file as usize;
                         if i < have.len() && !verified[i] {
                             have[i] = bytes.min(size(i));
+                            let total: u64 = have.iter().sum();
+                            if total > last_done {
+                                last_done = total;
+                                ever_moved = true;
+                                last_progress_at = tokio::time::Instant::now();
+                            }
                             e.with_tx(&id, |tx| tx.set_file(i, have[i]));
                             e.emit_tx(&id, false);
                         }
@@ -418,6 +436,12 @@ pub(crate) async fn run_sender(
                         if i < have.len() {
                             verified[i] = true;
                             have[i] = size(i);
+                            let total: u64 = have.iter().sum();
+                            if total > last_done {
+                                last_done = total;
+                                ever_moved = true;
+                            }
+                            last_progress_at = tokio::time::Instant::now();
                             e.with_tx(&id, |tx| tx.set_file(i, have[i]));
                             e.emit_tx(&id, false);
                         }
@@ -452,6 +476,8 @@ pub(crate) async fn run_sender(
                             }
                         }
                         e.with_tx(&id, |tx| tx.set_have(&have));
+                        last_done = have.iter().sum();
+                        last_progress_at = tokio::time::Instant::now();
                         set_paused(&e, &id, None, None);
                         pump = Some(start_pump(&e, &conn, id, &files, &states, cache.take()));
                     }
@@ -478,6 +504,18 @@ pub(crate) async fn run_sender(
             },
             _ = tick.tick() => {
                 if paused.is_none() {
+                    if !verified.iter().all(|v| *v) {
+                        let limit = stall_limit(e.inner.cfg.stall_timeout, ever_moved);
+                        if !limit.is_zero() && last_progress_at.elapsed() >= limit {
+                            tracing::warn!(id = %wire::transfer_id_str(&id), done = last_done, "sender data stream stalled, reconnecting");
+                            conn.close(wire::close::STALLED, b"stalled");
+                            if let Some(p) = pump.take() {
+                                let _ = p.stop.send(true);
+                                p.handle.abort();
+                            }
+                            return End::Lost;
+                        }
+                    }
                     e.with_tx(&id, |tx| tx.tick());
                     e.emit_tx(&id, false);
                 }
@@ -546,6 +584,9 @@ pub(crate) async fn run_receiver(e: Engine, id: TransferId, conn: Connection, mu
     let mut paused: Option<Side> = None;
     let mut last_sent = (u32::MAX, 0u64);
     let mut tick = tokio::time::interval(TICK);
+    let mut last_done: u64 = have.iter().sum();
+    let mut ever_moved = last_done > 0;
+    let mut last_progress_at = tokio::time::Instant::now();
     let all = |v: &Vec<bool>| v.iter().all(|x| *x);
 
     loop {
@@ -558,6 +599,7 @@ pub(crate) async fn run_receiver(e: Engine, id: TransferId, conn: Connection, mu
                 },
                 Some(Cmd::Resume) => if paused.is_some() {
                     paused = None;
+                    last_progress_at = tokio::time::Instant::now();
                     let states = e.receiver_offsets(&id);
                     let _ = wire::write_frame(&mut ctrl, &Ctrl::Want { files: states }).await;
                     set_paused(&e, &id, None, None);
@@ -584,6 +626,7 @@ pub(crate) async fn run_receiver(e: Engine, id: TransferId, conn: Connection, mu
                     }
                     Ctrl::Resume => {
                         paused = None;
+                        last_progress_at = tokio::time::Instant::now();
                         let states = e.receiver_offsets(&id);
                         let _ = wire::write_frame(&mut ctrl, &Ctrl::Want { files: states }).await;
                         set_paused(&e, &id, None, None);
@@ -608,6 +651,12 @@ pub(crate) async fn run_receiver(e: Engine, id: TransferId, conn: Connection, mu
                     let i = file as usize;
                     verified[i] = true;
                     have[i] = files[i].size;
+                    let total: u64 = have.iter().sum();
+                    if total > last_done {
+                        last_done = total;
+                        ever_moved = true;
+                    }
+                    last_progress_at = tokio::time::Instant::now();
                     e.with_tx(&id, |tx| {
                         if let TxSide::Recv(f) = &mut tx.side {
                             f[i].verified = true;
@@ -647,9 +696,24 @@ pub(crate) async fn run_receiver(e: Engine, id: TransferId, conn: Connection, mu
                 if i < have.len() && !verified[i] && (file, bytes) != last_sent {
                     have[i] = bytes;
                     last_sent = (file, bytes);
+                    let total: u64 = have.iter().sum();
+                    if total > last_done {
+                        last_done = total;
+                        ever_moved = true;
+                        last_progress_at = tokio::time::Instant::now();
+                    }
                     let _ = wire::write_frame(&mut ctrl, &Ctrl::Progress { file, bytes }).await;
                 }
                 if paused.is_none() {
+                    if !all(&verified) {
+                        let base = e.inner.cfg.stall_timeout;
+                        let limit = if base.is_zero() { Duration::ZERO } else { stall_limit(base, ever_moved) + Duration::from_secs(5) };
+                        if !limit.is_zero() && last_progress_at.elapsed() >= limit {
+                            tracing::warn!(id = %wire::transfer_id_str(&id), done = last_done, "receiver data stream stalled, reconnecting");
+                            conn.close(wire::close::STALLED, b"stalled");
+                            return End::Lost;
+                        }
+                    }
                     e.with_tx(&id, |tx| if i < have.len() { tx.set_file(i, have[i]) } else { tx.tick() });
                     e.emit_tx(&id, false);
                 }
@@ -992,5 +1056,13 @@ mod tests {
         });
         assert_eq!(t1.await.unwrap(), expected);
         assert_eq!(t2.await.unwrap(), expected);
+    }
+
+    #[test]
+    fn stall_limit_scales_after_first_byte_and_disables_at_zero() {
+        assert_eq!(stall_limit(Duration::ZERO, false), Duration::ZERO);
+        assert_eq!(stall_limit(Duration::ZERO, true), Duration::ZERO);
+        assert_eq!(stall_limit(Duration::from_secs(10), false), Duration::from_secs(10));
+        assert_eq!(stall_limit(Duration::from_secs(10), true), Duration::from_secs(30));
     }
 }

@@ -1,0 +1,1114 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Beam v2.3 Onboarding Draft (nhako.com/beam Edition)</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;600&display=swap" rel="stylesheet" />
+<style>
+  :root {
+    --canvas: #050608;
+    --surface: #101218;
+    --raised: #181B24;
+    --night: #111C52;
+    --night-deep: #0B133B;
+    --sunken: #000000;
+    --border: rgba(255, 255, 255, 0.09);
+    --border-strong: rgba(255, 255, 255, 0.16);
+
+    /* nhako.com/beam signature flat palette (zero gradients) */
+    --gold: #FFD23F;
+    --gold-ink: #121418;
+    --cobalt: #1A6FE0;
+    --sky: #7DB8FF;
+    --coral: #FF8FA3;
+    --mint: #7FD8B0;
+    --lavender: #B7A6FF;
+
+    --text-primary: #F4F5F7;
+    --text-secondary: #A1A6B3;
+    --text-tertiary: #6C7383;
+
+    --spring: cubic-bezier(0.22, 1.18, 0.36, 1);
+    --smooth: cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    background: #0A0C11;
+    color: var(--text-primary);
+    font-family: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding: 16px 14px 28px;
+    gap: 14px;
+    user-select: none;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  /* Preview Toolbar */
+  .toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    padding: 6px 12px;
+  }
+  .toolbar-brand {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    font-size: 12.5px;
+    font-weight: 700;
+    color: var(--text-primary);
+    padding: 0 6px;
+  }
+  .toolbar-badge {
+    width: 22px;
+    height: 22px;
+    border-radius: 6px;
+    background: var(--cobalt);
+    display: grid;
+    place-items: center;
+  }
+  .toolbar-badge img { width: 14px; height: 17px; object-fit: contain; }
+  .seg {
+    display: inline-flex;
+    background: var(--sunken);
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    padding: 3px;
+    gap: 2px;
+  }
+  .seg button {
+    border: 0;
+    background: transparent;
+    color: var(--text-secondary);
+    font-family: inherit;
+    font-size: 12px;
+    font-weight: 600;
+    padding: 5px 11px;
+    border-radius: 999px;
+    cursor: pointer;
+    transition: background 180ms var(--smooth), color 180ms var(--smooth);
+  }
+  .seg button.active {
+    background: var(--raised);
+    color: var(--text-primary);
+  }
+
+  /* Device Frame */
+  .device-frame {
+    width: 392px;
+    height: 824px;
+    background: var(--canvas);
+    border: 1px solid var(--border-strong);
+    border-radius: 38px;
+    overflow: hidden;
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    box-shadow: 0 28px 70px rgba(0, 0, 0, 0.75);
+    transition: width 360ms var(--spring), height 360ms var(--spring), border-radius 360ms var(--spring);
+    touch-action: pan-y;
+  }
+  .device-frame.tablet {
+    width: 820px;
+    height: 580px;
+    border-radius: 26px;
+  }
+
+  /* Top Bar */
+  .top-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 18px 22px 6px;
+    z-index: 4;
+  }
+  .back-btn {
+    width: 36px;
+    height: 36px;
+    border-radius: 999px;
+    border: 1px solid var(--border);
+    background: var(--surface);
+    color: var(--text-primary);
+    display: grid;
+    place-items: center;
+    cursor: pointer;
+    opacity: 0;
+    pointer-events: none;
+    transform: translateX(-8px);
+    transition: opacity 220ms var(--smooth), transform 260ms var(--spring), background 160ms;
+  }
+  .back-btn.visible { opacity: 1; pointer-events: auto; transform: translateX(0); }
+  .back-btn:hover { background: var(--raised); }
+
+  .dots { display: flex; align-items: center; gap: 7px; }
+  .dot {
+    height: 7px;
+    width: 7px;
+    border-radius: 999px;
+    background: var(--raised);
+    border: 0;
+    cursor: pointer;
+    transition: width 320ms var(--spring), background 220ms var(--smooth);
+  }
+  .dot.active { width: 30px; background: var(--gold); }
+  .dot.done { background: var(--sky); }
+
+  .step-tag {
+    font-family: "JetBrains Mono", monospace;
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--text-tertiary);
+    min-width: 36px;
+    text-align: right;
+  }
+
+  /* Full-Area Swipeable Pager */
+  .pager-viewport {
+    flex: 1;
+    overflow: hidden;
+    position: relative;
+    cursor: grab;
+  }
+  .pager-viewport:active { cursor: grabbing; }
+  .pager-track {
+    display: flex;
+    height: 100%;
+    width: 300%;
+    transition: transform 440ms var(--spring);
+    will-change: transform;
+  }
+  .pager-track.dragging { transition: none; }
+
+  .slide {
+    width: calc(100% / 3);
+    height: 100%;
+    padding: 10px 22px 24px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: space-between;
+  }
+  .device-frame.tablet .slide {
+    padding: 10px 44px 24px;
+  }
+
+  .slide-inner {
+    flex: 1;
+    width: 100%;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 16px;
+  }
+  .device-frame.tablet .slide-inner {
+    flex-direction: row;
+    gap: 32px;
+    align-items: center;
+  }
+  .stage-col {
+    width: 100%;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+  }
+  .copy-col {
+    width: 100%;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    text-align: center;
+    gap: 12px;
+  }
+  .device-frame.tablet .stage-col { width: 48%; }
+  .device-frame.tablet .copy-col { width: 52%; align-items: flex-start; text-align: left; }
+
+  /* Staggered Entrance */
+  .stagger {
+    opacity: 0;
+    transform: translateY(14px);
+    transition: opacity 360ms var(--smooth), transform 440ms var(--spring);
+  }
+  .slide.is-active .stagger { opacity: 1; transform: translateY(0); }
+  .slide.is-active .stagger.d1 { transition-delay: 40ms; }
+  .slide.is-active .stagger.d2 { transition-delay: 95ms; }
+  .slide.is-active .stagger.d3 { transition-delay: 150ms; }
+  .slide.is-active .stagger.d4 { transition-delay: 205ms; }
+
+  /* Two-tone display headlines (nhako.com/beam signature) */
+  h1 {
+    font-size: 27px;
+    line-height: 1.14;
+    font-weight: 800;
+    letter-spacing: -0.03em;
+    color: var(--text-primary);
+  }
+  .device-frame.tablet h1 { font-size: 31px; }
+  .sky { color: var(--sky); }
+  .gold { color: var(--gold); }
+  .mint { color: var(--mint); }
+
+  .sub {
+    font-size: 14.5px;
+    line-height: 1.5;
+    color: var(--text-secondary);
+    max-width: 330px;
+  }
+
+  /* MIDNIGHT NAVY SHOWCASE CARD (#111C52, flat, cozy night sky) */
+  .night-stage {
+    position: relative;
+    width: 100%;
+    height: 248px;
+    border-radius: 24px;
+    background: var(--night);
+    border: 1px solid rgba(125, 184, 255, 0.2);
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+  }
+  .device-frame.tablet .night-stage { height: 320px; }
+
+  /* Drifting flat space stickers */
+  .sticker {
+    position: absolute;
+    pointer-events: none;
+    animation: drift 6.5s ease-in-out infinite;
+  }
+  .sticker.s-moon { top: 16px; left: 20px; animation-delay: 0s; }
+  .sticker.s-planet { top: 20px; right: 18px; animation-delay: 1.6s; }
+  .sticker.s-rocket { bottom: 56px; left: 22px; animation-delay: 2.4s; }
+  .sticker.s-star1 { top: 68px; left: 54px; animation-delay: 0.7s; }
+  .sticker.s-star2 { top: 76px; right: 52px; animation-delay: 2.1s; }
+  .sticker.s-star3 { bottom: 72px; right: 28px; animation-delay: 1.2s; }
+  @keyframes drift {
+    0%, 100% { transform: translateY(0) rotate(0deg); }
+    50% { transform: translateY(-6px) rotate(4deg); }
+  }
+
+  /* Bare Pixel Beam Mascot + Interactive Jump + Sparkles */
+  .mascot-wrap {
+    position: relative;
+    display: grid;
+    place-items: center;
+    cursor: pointer;
+    z-index: 3;
+  }
+  .mascot-img {
+    width: 92px;
+    height: 114px;
+    object-fit: contain;
+    image-rendering: pixelated;
+    animation: trophy 3.2s ease-in-out infinite;
+    transition: transform 240ms var(--spring);
+  }
+  .mascot-wrap.hop .mascot-img {
+    animation: none;
+    transform: translateY(-14px) scale(1.12, 0.94) rotate(-5deg);
+  }
+  @keyframes trophy {
+    0%, 100% { transform: translateY(0) rotate(-2deg); }
+    50% { transform: translateY(-8px) rotate(3deg); }
+  }
+
+  /* Pixel sparkle crosses (+) */
+  .spark {
+    position: absolute;
+    font-family: "JetBrains Mono", monospace;
+    font-weight: 700;
+    color: #FFFFFF;
+    font-size: 14px;
+    line-height: 1;
+    pointer-events: none;
+    animation: twinkle 2.4s ease-in-out infinite;
+  }
+  .spark.p1 { top: 4px; left: -16px; color: var(--gold); animation-delay: 0s; }
+  .spark.p2 { top: 14px; right: -18px; color: #FFFFFF; animation-delay: 0.8s; }
+  .spark.p3 { bottom: 16px; left: -14px; color: var(--sky); font-size: 11px; animation-delay: 1.5s; }
+  @keyframes twinkle {
+    0%, 100% { opacity: 0.35; transform: scale(0.8); }
+    50% { opacity: 1; transform: scale(1.25); }
+  }
+
+  /* Speech Bubble above mascot */
+  .speech {
+    position: absolute;
+    top: 14px;
+    background: #FFFFFF;
+    color: #121418;
+    font-size: 12px;
+    font-weight: 700;
+    padding: 5px 11px;
+    border-radius: 999px;
+    z-index: 4;
+    transform-origin: bottom center;
+    transition: transform 260ms var(--spring), opacity 200ms;
+    box-shadow: 0 6px 16px rgba(0, 0, 0, 0.35);
+  }
+  .speech::after {
+    content: "";
+    position: absolute;
+    bottom: -4px;
+    left: 50%;
+    width: 8px;
+    height: 8px;
+    background: #FFFFFF;
+    transform: translateX(-50%) rotate(45deg);
+  }
+  .speech.pop { transform: scale(1.12); }
+
+  /* Continuous File Conveyor Belt (nhako.com/beam No-Size-Limit inspiration!) */
+  .conveyor {
+    position: absolute;
+    bottom: 0;
+    left: 0;
+    right: 0;
+    height: 44px;
+    background: var(--night-deep);
+    border-top: 1px solid rgba(255, 255, 255, 0.1);
+    overflow: hidden;
+    display: flex;
+    align-items: center;
+  }
+  .belt-track {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding-left: 10px;
+    width: max-content;
+    animation: belt 14s linear infinite;
+  }
+  @keyframes belt {
+    0% { transform: translateX(0); }
+    100% { transform: translateX(-50%); }
+  }
+  .file-block {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 5px 10px;
+    border-radius: 8px;
+    font-family: "JetBrains Mono", monospace;
+    font-size: 11px;
+    font-weight: 600;
+    color: #121418;
+    white-space: nowrap;
+  }
+  .fb-gold { background: var(--gold); }
+  .fb-sky { background: var(--sky); }
+  .fb-coral { background: var(--coral); }
+  .fb-mint { background: var(--mint); }
+  .fb-lav { background: var(--lavender); }
+
+  /* Step 1 Pastel Squircle Promise Row */
+  .promise-row {
+    width: 100%;
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 8px;
+  }
+  .promise-card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    padding: 11px 8px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 7px;
+    text-align: center;
+  }
+  .squircle {
+    width: 34px;
+    height: 34px;
+    border-radius: 10px;
+    display: grid;
+    place-items: center;
+    color: #121418;
+    flex-shrink: 0;
+  }
+  .sq-gold { background: var(--gold); }
+  .sq-sky { background: var(--sky); }
+  .sq-mint { background: var(--mint); }
+  .sq-coral { background: var(--coral); }
+  .sq-lav { background: var(--lavender); }
+  .promise-label {
+    font-size: 11.5px;
+    font-weight: 600;
+    color: var(--text-primary);
+    line-height: 1.25;
+  }
+
+  /* STEP 2: Mascot + Live Device Identity Card inside #111C52 */
+  .id-showcase {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    z-index: 3;
+    padding: 0 18px;
+    width: 100%;
+    justify-content: center;
+  }
+  .live-device-card {
+    background: var(--surface);
+    border: 1px solid var(--border-strong);
+    border-radius: 18px;
+    padding: 12px 14px;
+    display: flex;
+    align-items: center;
+    gap: 11px;
+    min-width: 196px;
+    transition: transform 240ms var(--spring);
+  }
+  .live-device-card.pop { transform: scale(1.05); }
+  .live-orb {
+    width: 44px;
+    height: 44px;
+    border-radius: 50%;
+    background: var(--cobalt);
+    display: grid;
+    place-items: center;
+    color: #FFFFFF;
+    flex-shrink: 0;
+    position: relative;
+  }
+  .live-orb-dot {
+    position: absolute;
+    right: -1px;
+    bottom: -1px;
+    width: 14px;
+    height: 14px;
+    border-radius: 50%;
+    background: var(--mint);
+    border: 2.5px solid var(--surface);
+  }
+  .live-meta { text-align: left; min-width: 0; }
+  .live-name {
+    font-size: 15px;
+    font-weight: 700;
+    color: var(--text-primary);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    max-width: 128px;
+  }
+  .live-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    margin-top: 3px;
+    padding: 2px 7px;
+    border-radius: 999px;
+    background: rgba(125, 184, 255, 0.16);
+    color: var(--sky);
+    font-size: 11px;
+    font-weight: 600;
+  }
+
+  .name-box {
+    width: 100%;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .name-input {
+    width: 100%;
+    height: 50px;
+    border-radius: 14px;
+    background: var(--surface);
+    border: 1.5px solid var(--border-strong);
+    color: var(--text-primary);
+    font-family: inherit;
+    font-size: 16px;
+    font-weight: 700;
+    text-align: center;
+    padding: 0 16px;
+    outline: none;
+    transition: border-color 180ms var(--smooth), background 180ms;
+  }
+  .device-frame.tablet .name-input { text-align: left; }
+  .name-input:focus { border-color: var(--gold); background: var(--raised); }
+
+  .chips {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 7px;
+  }
+  .device-frame.tablet .chips { justify-content: flex-start; }
+  .chip {
+    border: 1px solid var(--border);
+    background: var(--surface);
+    color: var(--text-secondary);
+    font-family: "JetBrains Mono", monospace;
+    font-size: 11.5px;
+    font-weight: 500;
+    padding: 6px 11px;
+    border-radius: 999px;
+    cursor: pointer;
+    transition: background 150ms, color 150ms, border-color 150ms, transform 200ms var(--spring);
+  }
+  .chip:hover { background: var(--raised); color: var(--text-primary); border-color: var(--border-strong); }
+  .chip:active { transform: scale(0.94); }
+
+  /* STEP 3: Pixel City Skyline + Setup Cards */
+  .night-stage.compact { height: 186px; }
+  .device-frame.tablet .night-stage.compact { height: 320px; }
+  .skyline {
+    position: absolute;
+    bottom: 0;
+    left: 0;
+    right: 0;
+    height: 36px;
+    display: flex;
+    align-items: flex-end;
+    justify-content: space-between;
+    padding: 0 10px;
+    pointer-events: none;
+    opacity: 0.7;
+  }
+  .bldg {
+    background: var(--night-deep);
+    border-top: 1px solid rgba(125, 184, 255, 0.16);
+    position: relative;
+  }
+  .win {
+    position: absolute;
+    width: 4px;
+    height: 4px;
+    background: var(--gold);
+    opacity: 0.7;
+  }
+
+  .setup-list {
+    width: 100%;
+    display: flex;
+    flex-direction: column;
+    gap: 9px;
+    text-align: left;
+  }
+  .setup-card {
+    display: flex;
+    align-items: center;
+    gap: 11px;
+    padding: 11px 12px;
+    border-radius: 16px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    transition: border-color 220ms var(--smooth);
+  }
+  .setup-card.granted { border-color: rgba(127, 216, 176, 0.38); }
+  .card-copy { flex: 1; min-width: 0; }
+  .card-title { font-size: 13.5px; font-weight: 700; color: var(--text-primary); }
+  .card-hint { font-size: 11.5px; line-height: 1.35; color: var(--text-secondary); margin-top: 2px; }
+
+  .pill-action {
+    border: 0;
+    border-radius: 999px;
+    padding: 7px 13px;
+    font-family: inherit;
+    font-size: 12px;
+    font-weight: 700;
+    background: var(--cobalt);
+    color: #FFFFFF;
+    cursor: pointer;
+    flex-shrink: 0;
+    transition: transform 200ms var(--spring), background 180ms, color 180ms;
+  }
+  .pill-action:active { transform: scale(0.93); }
+  .pill-action.done {
+    background: rgba(127, 216, 176, 0.16);
+    color: var(--mint);
+    cursor: default;
+  }
+
+  .desktop-only { display: none; }
+  .android-only { display: flex; }
+  .mode-desktop .desktop-only { display: flex; }
+  .mode-desktop .android-only { display: none; }
+
+  /* Footer CTA (Warm Gold primary button like nhako.com/beam!) */
+  .footer {
+    width: 100%;
+    max-width: 360px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 8px;
+    margin-top: 10px;
+  }
+  .cta {
+    width: 100%;
+    height: 52px;
+    border: 0;
+    border-radius: 999px;
+    background: var(--gold);
+    color: var(--gold-ink);
+    font-family: inherit;
+    font-size: 15.5px;
+    font-weight: 800;
+    letter-spacing: -0.01em;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    transition: transform 220ms var(--spring), filter 160ms;
+  }
+  .cta:hover { filter: brightness(1.06); }
+  .cta:active { transform: scale(0.97); }
+  .cta.cobalt { background: var(--cobalt); color: #FFFFFF; }
+
+  .swipe-hint {
+    font-size: 11.5px;
+    color: var(--text-tertiary);
+  }
+
+  /* Celebratory Handoff */
+  .done-overlay {
+    position: absolute;
+    inset: 0;
+    background: var(--night);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 14px;
+    opacity: 0;
+    pointer-events: none;
+    transform: scale(0.95);
+    transition: opacity 300ms var(--smooth), transform 380ms var(--spring);
+    z-index: 10;
+    text-align: center;
+    padding: 28px;
+  }
+  .done-overlay.show { opacity: 1; pointer-events: auto; transform: scale(1); }
+</style>
+</head>
+<body>
+  <div class="toolbar">
+    <span class="toolbar-brand">
+      <span class="toolbar-badge"><img src="../../android/app/src/main/res/drawable-nodpi/beam_mascot.png" alt="" /></span>
+      Beam v2.3 Onboarding
+    </span>
+    <div class="seg" role="group" aria-label="Step">
+      <button id="btn-s0" class="active" onclick="goTo(0)">1. Welcome</button>
+      <button id="btn-s1" onclick="goTo(1)">2. Name</button>
+      <button id="btn-s2" onclick="goTo(2)">3. Ready</button>
+    </div>
+    <div class="seg" role="group" aria-label="Viewport">
+      <button id="btn-phone" class="active" onclick="setSize('phone')">Phone</button>
+      <button id="btn-tablet" onclick="setSize('tablet')">Tablet / Desktop</button>
+    </div>
+    <div class="seg" role="group" aria-label="Platform">
+      <button id="btn-android" class="active" onclick="setPlatform('android')">Android</button>
+      <button id="btn-desktop" onclick="setPlatform('desktop')">Desktop</button>
+    </div>
+  </div>
+
+  <div id="frame" class="device-frame">
+    <div class="top-bar">
+      <button id="backBtn" class="back-btn" aria-label="Back" onclick="goTo(step - 1)">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg>
+      </button>
+      <div class="dots" role="tablist" aria-label="Steps">
+        <button class="dot active" id="dot0" aria-label="Step 1" onclick="goTo(0)"></button>
+        <button class="dot" id="dot1" aria-label="Step 2" onclick="goTo(1)"></button>
+        <button class="dot" id="dot2" aria-label="Step 3" onclick="goTo(2)"></button>
+      </div>
+      <span id="stepTag" class="step-tag">1/3</span>
+    </div>
+
+    <div id="viewport" class="pager-viewport">
+      <div id="track" class="pager-track">
+        <!-- STEP 1: WELCOME (nhako.com/beam midnight-navy stage + conveyor + interactive mascot) -->
+        <section class="slide is-active" data-step="0">
+          <div class="slide-inner">
+            <div class="stage-col stagger d1">
+              <div class="night-stage">
+                <!-- Drifting crescent moon -->
+                <svg class="sticker s-moon" width="28" height="28" viewBox="0 0 28 28" fill="none"><path d="M19.5 18.2A9.5 9.5 0 0 1 9.8 8.5c0-1.9.55-3.67 1.5-5.15A10.5 10.5 0 1 0 24.65 16.7a9.45 9.45 0 0 1-5.15 1.5Z" fill="#FFD23F"/></svg>
+                <!-- Drifting ringed coral planet -->
+                <svg class="sticker s-planet" width="38" height="26" viewBox="0 0 38 26" fill="none"><ellipse cx="19" cy="14" rx="17" ry="5" transform="rotate(-14 19 14)" stroke="#FFD23F" stroke-width="2"/><circle cx="19" cy="13" r="8" fill="#FF8FA3"/></svg>
+                <!-- 4-point pixel stars -->
+                <svg class="sticker s-star1" width="12" height="12" viewBox="0 0 12 12" fill="#7DB8FF"><path d="M6 0L7.4 4.6L12 6L7.4 7.4L6 12L4.6 7.4L0 6L4.6 4.6Z"/></svg>
+                <svg class="sticker s-star2" width="10" height="10" viewBox="0 0 12 12" fill="#FFFFFF"><path d="M6 0L7.4 4.6L12 6L7.4 7.4L6 12L4.6 7.4L0 6L4.6 4.6Z"/></svg>
+
+                <div id="speech1" class="speech">Tap me! Zero cloud.</div>
+
+                <div id="mascot1" class="mascot-wrap" onclick="pokeMascot()" title="Tap Beam!">
+                  <span class="spark p1">+</span>
+                  <span class="spark p2">+</span>
+                  <span class="spark p3">+</span>
+                  <img class="mascot-img" src="../../android/app/src/main/res/drawable-nodpi/beam_mascot.png" alt="Beam mascot" />
+                </div>
+
+                <!-- Continuous colorful file conveyor belt -->
+                <div class="conveyor" aria-hidden="true">
+                  <div class="belt-track">
+                    <span class="file-block fb-gold">photos.zip · 4.2 GB</span>
+                    <span class="file-block fb-sky">notes.pdf</span>
+                    <span class="file-block fb-coral">clip_4k.mp4</span>
+                    <span class="file-block fb-mint">project_v2/</span>
+                    <span class="file-block fb-lav">slides.pptx</span>
+                    <span class="file-block fb-gold">photos.zip · 4.2 GB</span>
+                    <span class="file-block fb-sky">notes.pdf</span>
+                    <span class="file-block fb-coral">clip_4k.mp4</span>
+                    <span class="file-block fb-mint">project_v2/</span>
+                    <span class="file-block fb-lav">slides.pptx</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div class="copy-col">
+              <h1 class="stagger d2">Beam anything,<br/><span class="sky">straight across.</span></h1>
+              <p class="sub stagger d3">Files travel straight between your own devices. No cloud, no account, no size limit.</p>
+
+              <div class="promise-row stagger d4">
+                <div class="promise-card">
+                  <span class="squircle sq-mint">
+                    <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+                  </span>
+                  <span class="promise-label">Encrypted</span>
+                </div>
+                <div class="promise-card">
+                  <span class="squircle sq-gold">
+                    <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
+                  </span>
+                  <span class="promise-label">Full speed</span>
+                </div>
+                <div class="promise-card">
+                  <span class="squircle sq-sky">
+                    <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M2 12h20"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>
+                  </span>
+                  <span class="promise-label">Anywhere</span>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="footer stagger d4">
+            <button class="cta" onclick="goTo(1)">Get started</button>
+            <span class="swipe-hint">Swipe anywhere to continue</span>
+          </div>
+        </section>
+
+        <!-- STEP 2: NAME THIS DEVICE (Mascot greets your live device card) -->
+        <section class="slide" data-step="1">
+          <div class="slide-inner">
+            <div class="stage-col stagger d1">
+              <div class="night-stage">
+                <svg class="sticker s-star1" width="12" height="12" viewBox="0 0 12 12" fill="#FFD23F"><path d="M6 0L7.4 4.6L12 6L7.4 7.4L6 12L4.6 7.4L0 6L4.6 4.6Z"/></svg>
+                <svg class="sticker s-star2" width="10" height="10" viewBox="0 0 12 12" fill="#7DB8FF"><path d="M6 0L7.4 4.6L12 6L7.4 7.4L6 12L4.6 7.4L0 6L4.6 4.6Z"/></svg>
+
+                <div id="speech2" class="speech">Hey Kim's FLIP!</div>
+
+                <div class="id-showcase">
+                  <div id="mascot2" class="mascot-wrap" onclick="bounceStep2()">
+                    <span class="spark p1">+</span>
+                    <span class="spark p2">+</span>
+                    <img class="mascot-img" style="width: 72px; height: 90px;" src="../../android/app/src/main/res/drawable-nodpi/beam_mascot.png" alt="Beam mascot" />
+                  </div>
+
+                  <div id="liveCard" class="live-device-card">
+                    <div class="live-orb">
+                      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="2" width="12" height="20" rx="2.5"/><line x1="12" y1="18" x2="12.01" y2="18"/></svg>
+                      <span class="live-orb-dot"></span>
+                    </div>
+                    <div class="live-meta">
+                      <div id="liveName" class="live-name">Kim's FLIP</div>
+                      <span class="live-pill">Ready · Nearby</span>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div class="copy-col">
+              <h1 class="stagger d2">Name <span class="gold">this device</span></h1>
+              <p class="sub stagger d3">This is how your other devices spot you on Wi-Fi and in your Circle.</p>
+
+              <div class="name-box stagger d4">
+                <input id="nameInput" class="name-input" type="text" maxlength="32" value="Kim's FLIP" placeholder="Device name" oninput="onNameInput(this.value)" />
+                <div class="chips">
+                  <button class="chip" onclick="pickName(&quot;Kim's FLIP&quot;)">Kim's FLIP</button>
+                  <button class="chip" onclick="pickName(&quot;Kim's S9FE&quot;)">Kim's S9FE</button>
+                  <button class="chip" onclick="pickName('kimmain')">kimmain</button>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="footer stagger d4">
+            <button class="cta cobalt" onclick="goTo(2)">Continue</button>
+            <span class="swipe-hint">Swipe left or right anytime</span>
+          </div>
+        </section>
+
+        <!-- STEP 3: READY WHEN YOU ARE (Night sky + pixel skyline + pastel setup cards) -->
+        <section class="slide" data-step="2">
+          <div class="slide-inner">
+            <div class="stage-col stagger d1">
+              <div class="night-stage compact">
+                <svg class="sticker s-moon" width="26" height="26" viewBox="0 0 28 28" fill="none"><path d="M19.5 18.2A9.5 9.5 0 0 1 9.8 8.5c0-1.9.55-3.67 1.5-5.15A10.5 10.5 0 1 0 24.65 16.7a9.45 9.45 0 0 1-5.15 1.5Z" fill="#FFD23F"/></svg>
+                <svg class="sticker s-planet" width="34" height="24" viewBox="0 0 38 26" fill="none"><ellipse cx="19" cy="14" rx="17" ry="5" transform="rotate(-14 19 14)" stroke="#FFD23F" stroke-width="2"/><circle cx="19" cy="13" r="8" fill="#B7A6FF"/></svg>
+                <svg class="sticker s-star3" width="12" height="12" viewBox="0 0 12 12" fill="#7FD8B0"><path d="M6 0L7.4 4.6L12 6L7.4 7.4L6 12L4.6 7.4L0 6L4.6 4.6Z"/></svg>
+
+                <div id="speech3" class="speech">Almost ready!</div>
+
+                <div id="mascot3" class="mascot-wrap" onclick="cheerStep3()">
+                  <span class="spark p1">+</span>
+                  <span class="spark p2">+</span>
+                  <img class="mascot-img" style="width: 78px; height: 96px;" src="../../android/app/src/main/res/drawable-nodpi/beam_mascot.png" alt="Beam mascot" />
+                </div>
+
+                <!-- Cozy pixel city skyline -->
+                <div class="skyline" aria-hidden="true">
+                  <div class="bldg" style="width: 34px; height: 26px;"><span class="win" style="top:6px;left:7px"></span><span class="win" style="top:6px;left:18px"></span></div>
+                  <div class="bldg" style="width: 24px; height: 18px;"><span class="win" style="top:5px;left:9px"></span></div>
+                  <div class="bldg" style="width: 44px; height: 34px;"><span class="win" style="top:6px;left:8px"></span><span class="win" style="top:14px;left:22px"></span><span class="win" style="top:6px;left:30px"></span></div>
+                  <div class="bldg" style="width: 28px; height: 22px;"><span class="win" style="top:7px;left:10px"></span></div>
+                  <div class="bldg" style="width: 38px; height: 30px;"><span class="win" style="top:6px;left:8px"></span><span class="win" style="top:6px;left:22px"></span></div>
+                  <div class="bldg" style="width: 26px; height: 20px;"><span class="win" style="top:6px;left:10px"></span></div>
+                  <div class="bldg" style="width: 40px; height: 28px;"><span class="win" style="top:7px;left:9px"></span><span class="win" style="top:15px;left:24px"></span></div>
+                </div>
+              </div>
+            </div>
+
+            <div class="copy-col">
+              <h1 class="stagger d2">Ready <span class="gold">when you are.</span></h1>
+
+              <div class="setup-list stagger d4">
+                <div id="cardNearby" class="setup-card android-only">
+                  <span class="squircle sq-sky">
+                    <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.55a11 11 0 0 1 14.08 0"/><path d="M1.42 9a16 16 0 0 1 21.16 0"/><path d="M8.53 16.11a6 6 0 0 1 6.95 0"/><line x1="12" y1="20" x2="12.01" y2="20"/></svg>
+                  </span>
+                  <div class="card-copy">
+                    <div class="card-title">Find nearby devices</div>
+                    <div class="card-hint">Spot your devices on same Wi-Fi, no code</div>
+                  </div>
+                  <button id="btnNearby" class="pill-action" onclick="grant('cardNearby','btnNearby')">Allow</button>
+                </div>
+
+                <div id="cardNotify" class="setup-card android-only">
+                  <span class="squircle sq-coral">
+                    <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
+                  </span>
+                  <div class="card-copy">
+                    <div class="card-title">Transfer alerts</div>
+                    <div class="card-hint">Live progress and silent wake when closed</div>
+                  </div>
+                  <button id="btnNotify" class="pill-action" onclick="grant('cardNotify','btnNotify')">Allow</button>
+                </div>
+
+                <div class="setup-card granted">
+                  <span class="squircle sq-mint">
+                    <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
+                  </span>
+                  <div class="card-copy">
+                    <div class="card-title">Save location</div>
+                    <div class="card-hint" id="savePath">Download/Nhako Beam</div>
+                  </div>
+                  <button class="pill-action desktop-only" onclick="cyclePath()">Change</button>
+                </div>
+
+                <div id="cardLogin" class="setup-card desktop-only granted">
+                  <span class="squircle sq-lav">
+                    <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
+                  </span>
+                  <div class="card-copy">
+                    <div class="card-title">Start at login</div>
+                    <div class="card-hint">Stay ready in the tray automatically</div>
+                  </div>
+                  <button id="btnLogin" class="pill-action done" onclick="toggleLogin()">On</button>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="footer stagger d4">
+            <button class="cta" onclick="finish()">Start beaming</button>
+            <span class="swipe-hint">Change anything later in Settings</span>
+          </div>
+        </section>
+      </div>
+    </div>
+
+    <div id="doneOverlay" class="done-overlay">
+      <div class="mascot-wrap">
+        <span class="spark p1">+</span>
+        <span class="spark p2">+</span>
+        <img class="mascot-img" src="../../android/app/src/main/res/drawable-nodpi/beam_mascot.png" alt="Beam mascot" />
+      </div>
+      <h1>Let's <span class="gold">beam.</span></h1>
+      <p class="sub">Your device is live and ready to send.</p>
+      <button class="pill-action" onclick="resetDemo()">Replay onboarding</button>
+    </div>
+  </div>
+
+<script>
+  let step = 0;
+  const total = 3;
+  const frame = document.getElementById('frame');
+  const track = document.getElementById('track');
+  const viewport = document.getElementById('viewport');
+  const slides = Array.from(document.querySelectorAll('.slide'));
+  const backBtn = document.getElementById('backBtn');
+  const stepTag = document.getElementById('stepTag');
+
+  const quips = ['Straight across!', 'No cloud. No limits.', 'Zero accounts!', 'Fast on Wi-Fi!'];
+  let quipIdx = 0;
+
+  function goTo(idx) {
+    step = Math.max(0, Math.min(total - 1, idx));
+    track.classList.remove('dragging');
+    track.style.transform = `translateX(-${step * (100 / total)}%)`;
+    slides.forEach((s, i) => s.classList.toggle('is-active', i === step));
+    for (let i = 0; i < total; i++) {
+      const dot = document.getElementById('dot' + i);
+      dot.classList.toggle('active', i === step);
+      dot.classList.toggle('done', i < step);
+      document.getElementById('btn-s' + i).classList.toggle('active', i === step);
+    }
+    backBtn.classList.toggle('visible', step > 0);
+    stepTag.textContent = `${step + 1}/${total}`;
+  }
+
+  function setSize(size) {
+    frame.classList.toggle('tablet', size === 'tablet');
+    document.getElementById('btn-phone').classList.toggle('active', size === 'phone');
+    document.getElementById('btn-tablet').classList.toggle('active', size === 'tablet');
+  }
+
+  function setPlatform(p) {
+    frame.classList.toggle('mode-desktop', p === 'desktop');
+    document.getElementById('btn-android').classList.toggle('active', p === 'android');
+    document.getElementById('btn-desktop').classList.toggle('active', p === 'desktop');
+    document.getElementById('savePath').textContent = p === 'desktop' ? '~/Downloads/Nhako Beam' : 'Download/Nhako Beam';
+  }
+
+  function hop(el) {
+    el.classList.add('hop');
+    clearTimeout(el._t);
+    el._t = setTimeout(() => el.classList.remove('hop'), 240);
+  }
+
+  function pokeMascot() {
+    hop(document.getElementById('mascot1'));
+    const sp = document.getElementById('speech1');
+    sp.textContent = quips[quipIdx++ % quips.length];
+    sp.classList.add('pop');
+    setTimeout(() => sp.classList.remove('pop'), 180);
+  }
+
+  function bounceStep2() {
+    hop(document.getElementById('mascot2'));
+    const card = document.getElementById('liveCard');
+    card.classList.add('pop');
+    setTimeout(() => card.classList.remove('pop'), 180);
+  }
+
+  function onNameInput(val) {
+    const clean = val.trim() || 'This device';
+    document.getElementById('liveName').textContent = clean;
+    document.getElementById('speech2').textContent = `Hey ${clean}!`;
+    bounceStep2();
+  }
+
+  function pickName(name) {
+    const inp = document.getElementById('nameInput');
+    inp.value = name;
+    onNameInput(name);
+  }
+
+  function cheerStep3() {
+    hop(document.getElementById('mascot3'));
+    const sp = document.getElementById('speech3');
+    sp.classList.add('pop');
+    setTimeout(() => sp.classList.remove('pop'), 180);
+  }
+
+  let grantedCount = 0;
+  function grant(cardId, btnId) {
+    const card = document.getElementById(cardId);
+    if (!card.classList.contains('granted')) grantedCount++;
+    card.classList.add('granted');
+    const b = document.getElementById(btnId);
+    b.classList.add('done');
+    b.textContent = 'Allowed';
+    document.getElementById('speech3').textContent = grantedCount >= 2 ? 'All green! Ready!' : 'Nice! One more.';
+    cheerStep3();
+  }
+
+  let loginOn = true;
+  function toggleLogin() {
+    loginOn = !loginOn;
+    const b = document.getElementById('btnLogin');
+    const c = document.getElementById('cardLogin');
+    b.textContent = loginOn ? 'On' : 'Off';
+    b.classList.toggle('done', loginOn);
+    c.classList.toggle('granted', loginOn);
+    cheerStep3();
+  }
+
+  function cyclePath() {
+    const el = document.getElementById('savePath');
+    el.textContent = el.textContent.includes('Nhako') ? '~/Desktop/Beam' : '~/Downloads/Nhako Beam';
+    cheerStep3();
+  }
+
+  function finish() { document.getElementById('doneOverlay').classList.add('show'); }
+  function resetDemo() { document.getElementById('doneOverlay').classList.remove('show'); goTo(0); }
+
+  /* Full-area pointer drag / swipe gesture */
+  let startX = 0, dragging = false, dx = 0;
+  viewport.addEventListener('pointerdown', (e) => {
+    if (e.target.closest('button, input, .mascot-wrap')) return;
+    dragging = true;
+    startX = e.clientX;
+    dx = 0;
+    track.classList.add('dragging');
+    viewport.setPointerCapture(e.pointerId);
+  });
+  viewport.addEventListener('pointermove', (e) => {
+    if (!dragging) return;
+    dx = e.clientX - startX;
+    const w = viewport.clientWidth;
+    const resist = (step === 0 && dx > 0) || (step === total - 1 && dx < 0) ? 0.28 : 1;
+    const pct = -(step * (100 / total)) + ((dx * resist) / (w * total)) * 100;
+    track.style.transform = `translateX(${pct}%)`;
+  });
+  function endDrag() {
+    if (!dragging) return;
+    dragging = false;
+    const threshold = viewport.clientWidth * 0.16;
+    if (dx < -threshold && step < total - 1) goTo(step + 1);
+    else if (dx > threshold && step > 0) goTo(step - 1);
+    else goTo(step);
+  }
+  viewport.addEventListener('pointerup', endDrag);
+  viewport.addEventListener('pointercancel', endDrag);
+
+  window.addEventListener('keydown', (e) => {
+    if (document.activeElement && document.activeElement.tagName === 'INPUT') return;
+    if (e.key === 'ArrowRight') goTo(step + 1);
+    if (e.key === 'ArrowLeft') goTo(step - 1);
+  });
+</script>
+</body>
+</html>

@@ -101,10 +101,6 @@ interface PlatformHooks {
     fun openLink(url: String) {}
     /** Installs a verified APK update via PackageInstaller. */
     fun installUpdate(path: String): Result<Unit> = Result.failure(UnsupportedOperationException("Not supported"))
-    /** Android lets the app run in the background as it likes (no battery limits on it). */
-    fun backgroundAllowed(): Boolean = true
-    /** Asks Android to stop limiting the app in the background (one system prompt). */
-    fun allowBackground() {}
 }
 
 /**
@@ -212,10 +208,6 @@ class AppState(val engine: Engine, val prefs: Prefs, private val scope: Coroutin
     var updateCheck by mutableStateOf<Boolean?>(null)
     /** The version whose Home banner was closed with Not now. */
     var updateSeen by mutableStateOf(prefs.updateSeen)
-    /** Always ready to receive, with no screen open (Android: platform/ReceiverService.kt). */
-    var alwaysReady by mutableStateOf(prefs.alwaysReady)
-    /** Starts or stops always ready to receive to match [onboarded] and [alwaysReady]. */
-    var syncAlways: () -> Unit = {}
     /** Sends being handed to the engine. Files shared from another app can only be opened until
      *  the quick send sheet closes, so it waits for this to reach 0. */
     var sending by mutableIntStateOf(0)
@@ -453,13 +445,6 @@ class AppState(val engine: Engine, val prefs: Prefs, private val scope: Coroutin
         prefs.onboarded = true
         navigate(Screen.Home)
         scope.launch { startEngine(selfName.trim().ifEmpty { null }) }
-        syncAlways()
-    }
-
-    fun changeAlwaysReady(on: Boolean) {
-        alwaysReady = on
-        prefs.alwaysReady = on
-        syncAlways()
     }
 
     fun deviceName(id: String) = device(id)?.name ?: "The other device"

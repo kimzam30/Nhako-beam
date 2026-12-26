@@ -18,8 +18,6 @@ interface Prefs {
     var sounds: SoundPref
     /** The version whose Home banner was closed with Not now. */
     var updateSeen: String?
-    /** Keep receiving with no screen open, from the moment the phone starts (on by default). */
-    var alwaysReady: Boolean
     /** Simple floating device orbs (default) or the optional Lofi Room. */
     var homeStage: HomeStage
     /** Who's asleep at the desk in Home's room. */
@@ -91,20 +89,6 @@ class SharedPrefs(context: Context) : Prefs {
     override var updateSeen: String?
         get() = sp.getString("updateSeen", null)
         set(v) = sp.edit().putString("updateSeen", v).apply()
-    private var alwaysState by mutableStateOf(
-        if (!sp.getBoolean("alwaysReadyV22Migrated", false)) {
-            sp.edit().putBoolean("alwaysReady", false).putBoolean("alwaysReadyV22Migrated", true).apply()
-            false
-        } else {
-            sp.getBoolean("alwaysReady", false)
-        },
-    )
-    override var alwaysReady: Boolean
-        get() = alwaysState
-        set(v) {
-            alwaysState = v
-            sp.edit().putBoolean("alwaysReady", v).putBoolean("alwaysReadyV22Migrated", true).apply()
-        }
     private var stageState by mutableStateOf(runCatching { HomeStage.valueOf(sp.getString("homeStage", null) ?: "Simple") }.getOrDefault(HomeStage.Simple))
     override var homeStage: HomeStage
         get() = stageState
@@ -184,7 +168,6 @@ class MemoryPrefs(onboarded: Boolean = true) : Prefs {
     override var motion by mutableStateOf(MotionPref.System)
     override var sounds by mutableStateOf(SoundPref.Soft)
     override var updateSeen: String? = null
-    override var alwaysReady by mutableStateOf(false)
     override var homeStage by mutableStateOf(HomeStage.Simple)
     override var roomPerson by mutableStateOf(RoomPerson.Boy)
     override var roomPicked by mutableStateOf<Set<String>?>(null)

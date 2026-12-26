@@ -18,7 +18,9 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -310,7 +312,27 @@ fun <T> NSegmented(options: List<SegmentOption<T>>, value: T, onChange: (T) -> U
     val index = options.indexOfFirst { it.value == value }.coerceAtLeast(0)
     // With the system font large, labels get two lines and the icons step aside to make room.
     val large = largeText()
-    BoxWithConstraints(modifier.fillMaxWidth().height(if (large) 80.dp else 40.dp).clip(RoundedCornerShape(NhakoRadius.sm)).background(c.fill).padding(3.dp)) {
+    val currentVal by androidx.compose.runtime.rememberUpdatedState(value)
+    val currentOnChange by androidx.compose.runtime.rememberUpdatedState(onChange)
+    BoxWithConstraints(
+        modifier
+            .fillMaxWidth()
+            .height(if (large) 80.dp else 40.dp)
+            .clip(RoundedCornerShape(NhakoRadius.sm))
+            .background(c.fill)
+            .padding(3.dp)
+            .pointerInput(options) {
+                detectHorizontalDragGestures { change, _ ->
+                    if (size.width <= 0 || options.isEmpty()) return@detectHorizontalDragGestures
+                    val idx = ((change.position.x / size.width) * options.size).toInt().coerceIn(0, options.lastIndex)
+                    val picked = options[idx].value
+                    if (picked != currentVal) {
+                        play(NhakoSound.Tap)
+                        currentOnChange(picked)
+                    }
+                }
+            },
+    ) {
         val w = maxWidth / options.size
         val h = maxHeight
         val x by animateDpAsState(w * index, NhakoMotion.smooth.spec(), label = "pill")

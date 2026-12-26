@@ -14,8 +14,7 @@ import io.github.kimzam30.nhakobeam.ui.Copy.t
 /**
  * The "Receive" Quick Settings tile: one tap keeps this phone ready to receive for 5 minutes
  * without opening the app (nearby devices can find it, requests come as notifications). Tap again
- * to stop. With Always ready to receive on, it shows "Always on" and pauses or resumes that
- * instead.
+ * to stop.
  */
 class ReceiveTile : TileService() {
     private val nhako get() = application as NhakoApplication
@@ -35,10 +34,7 @@ class ReceiveTile : TileService() {
         when {
             // Not set up yet: the app has to be opened once first.
             !nhako.app.onboarded -> openApp()
-            // Always ready to receive: the tile pauses it, and a second tap brings it back.
-            background.alwaysOn -> background.pauseAlways()
             background.ready -> background.stopReceiving()
-            nhako.app.alwaysReady -> background.resumeAlways()
             else -> background.receiveFor(READY_MS, woken = false)
         }
         refresh()
@@ -47,14 +43,10 @@ class ReceiveTile : TileService() {
     private fun refresh() {
         val tile = qsTile ?: return
         val background = nhako.background
-        tile.state = if (background.alwaysOn || background.ready) Tile.STATE_ACTIVE else Tile.STATE_INACTIVE
+        tile.state = if (background.ready) Tile.STATE_ACTIVE else Tile.STATE_INACTIVE
         tile.label = t("tile.receive")
         if (Build.VERSION.SDK_INT >= 29) {
-            tile.subtitle = when {
-                background.alwaysOn -> t("tile.receive.always")
-                background.ready -> t("tile.receive.on")
-                else -> null
-            }
+            tile.subtitle = if (background.ready) t("tile.receive.on") else null
         }
         tile.updateTile()
     }

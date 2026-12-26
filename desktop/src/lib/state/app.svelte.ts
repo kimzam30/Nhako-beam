@@ -159,9 +159,6 @@ class AppState {
   history = $state<HistoryEntry[]>([]);
   /** Announce this device and look for others on the local network (saved by the engine). */
   lanDiscovery = $state(true);
-  /** Android: always ready to receive with no screen open (the phone app's ReceiverService). The
-   *  prototype's phone layout shows the switch; nothing runs behind it here. */
-  alwaysReady = $state(false);
   /** When something worth a reaction last happened (ms): the mascot shows it for a moment
    *  (lib/stage/mood.ts). Set where the matching sounds play. */
   moments = $state({ found: 0, done: 0, failed: 0 });

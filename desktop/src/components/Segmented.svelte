@@ -19,6 +19,7 @@
   const index = $derived(Math.max(0, options.findIndex((o) => o.value === value)));
 
   function pick(v: T) {
+    if (v === value) return;
     value = v;
     onchange?.(v);
   }
@@ -30,9 +31,60 @@
     const next = options[(index + d + options.length) % options.length];
     if (next) pick(next.value);
   }
+  let track: HTMLElement | undefined = $state();
+  let sliding = false;
+  let captured = false;
+  let startX = 0;
+
+  function pickAt(clientX: number) {
+    if (!track || options.length === 0) return;
+    const rect = track.getBoundingClientRect();
+    if (rect.width <= 0) return;
+    const idx = Math.max(0, Math.min(options.length - 1, Math.floor(((clientX - rect.left) / rect.width) * options.length)));
+    const next = options[idx];
+    if (next && next.value !== value) pick(next.value);
+  }
+
+  function down(e: PointerEvent) {
+    if (e.button !== 0) return;
+    sliding = true;
+    captured = false;
+    startX = e.clientX;
+  }
+  function move(e: PointerEvent) {
+    if (!sliding) return;
+    if (!captured) {
+      if (Math.abs(e.clientX - startX) < 6) return;
+      captured = true;
+      try {
+        track?.setPointerCapture(e.pointerId);
+      } catch {
+        // ignore if capture is unavailable
+      }
+    }
+    pickAt(e.clientX);
+  }
+  function up() {
+    sliding = false;
+    captured = false;
+  }
 </script>
 
-<div class="seg" role="radiogroup" aria-label={label} data-testid={testid} style:--count={options.length} style:--index={index} onkeydown={key} tabindex="-1">
+<div
+  class="seg"
+  bind:this={track}
+  role="radiogroup"
+  aria-label={label}
+  data-testid={testid}
+  style:--count={options.length}
+  style:--index={index}
+  onkeydown={key}
+  onpointerdown={down}
+  onpointermove={move}
+  onpointerup={up}
+  onpointercancel={up}
+  tabindex="-1"
+>
   <span class="pill" aria-hidden="true"></span>
   {#each options as o (o.value)}
     <button role="radio" aria-checked={o.value === value} tabindex={o.value === value ? 0 : -1} class:active={o.value === value} onclick={() => pick(o.value)}>

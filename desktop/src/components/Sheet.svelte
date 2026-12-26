@@ -25,7 +25,11 @@
   let panel: HTMLElement | undefined = $state();
   const y = new SpringValue(0, (v) => panel && (panel.style.translate = `0 ${v}px`));
   const vt = new VelocityTracker();
+  let startX = 0;
   let startY = 0;
+  let pendingBodyDrag = false;
+  let pendingTarget: HTMLElement | null = null;
+  let pendingPointerId = -1;
   let dragging = false;
   const titleId = `sheet-${Math.random().toString(36).slice(2, 8)}`;
 
@@ -39,7 +43,17 @@
   }
 
   function down(e: PointerEvent) {
-    if (dialog || (e.target as HTMLElement).closest('button:not([data-handle])')) return;
+    if (dialog || (e.target as HTMLElement).closest('button:not([data-handle]), input, textarea, [data-swipe-x]')) return;
+    const bodyEl = panel?.querySelector<HTMLElement>('.body');
+    if (bodyEl && e.currentTarget === bodyEl) {
+      if (bodyEl.scrollTop > 0) return;
+      pendingBodyDrag = true;
+      pendingTarget = bodyEl;
+      pendingPointerId = e.pointerId;
+      startX = e.clientX;
+      startY = e.clientY;
+      return;
+    }
     dragging = true;
     startY = e.clientY - y.value;
     vt.reset();
@@ -49,6 +63,26 @@
   }
 
   function move(e: PointerEvent) {
+    if (pendingBodyDrag) {
+      const dx = e.clientX - startX;
+      const dy = e.clientY - startY;
+      if (Math.abs(dx) < 8 && Math.abs(dy) < 8) return;
+      pendingBodyDrag = false;
+      if (dy > 8 && Math.abs(dy) > Math.abs(dx) && (pendingTarget?.scrollTop ?? 0) <= 0) {
+        dragging = true;
+        startY = e.clientY - y.value;
+        vt.reset();
+        vt.add(e.timeStamp, 0, e.clientY);
+        try {
+          pendingTarget?.setPointerCapture(pendingPointerId);
+        } catch {
+          // ignore if capture is unavailable
+        }
+        y.stop();
+      } else {
+        return;
+      }
+    }
     if (!dragging || !panel) return;
     const raw = e.clientY - startY;
     vt.add(e.timeStamp, 0, e.clientY);
@@ -56,6 +90,8 @@
   }
 
   function up() {
+    pendingBodyDrag = false;
+    pendingTarget = null;
     if (!dragging || !panel) return;
     dragging = false;
     const v = vt.velocity().y;
@@ -127,7 +163,7 @@
         <IconButton icon="x" label="Close" testid="sheet-close" onclick={onclose} />
       </div>
     </header>
-    <div class="body">
+    <div class="body" role="presentation" onpointerdown={down} onpointermove={move} onpointerup={up} onpointercancel={up}>
       {@render children()}
     </div>
     {#if footer}<footer>{@render footer()}</footer>{/if}
