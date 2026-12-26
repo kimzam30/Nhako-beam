@@ -21,8 +21,9 @@ export async function ready(page: Page, opts: { speed?: number; name?: string; s
   await expect(page.getByTestId('orb-d-studio')).toBeVisible();
 }
 
-export async function settingsTab(page: Page, tab: 'general' | 'devices' | 'appearance' | 'network' | 'about') {
-  await page.getByTestId(`settings-tab-${tab}`).click();
+export async function settingsTab(page: Page, tab: 'general' | 'devices' | 'appearance' | 'network' | 'about' | 'advanced') {
+  const target = tab === 'network' || tab === 'about' ? 'advanced' : tab;
+  await page.getByTestId(`settings-tab-${target}`).click();
 }
 
 export async function sim(page: Page, id: string) {

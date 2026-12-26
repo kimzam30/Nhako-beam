@@ -9,6 +9,7 @@ import android.net.LinkProperties
 import android.net.Network
 import android.net.NetworkCapabilities
 import android.os.Bundle
+import io.github.kimzam30.nhakobeam.engine.AndroidJni
 import io.github.kimzam30.nhakobeam.engine.RealEngine
 import io.github.kimzam30.nhakobeam.platform.Background
 import io.github.kimzam30.nhakobeam.platform.Notifier
@@ -18,7 +19,9 @@ import io.github.kimzam30.nhakobeam.state.AppState
 import io.github.kimzam30.nhakobeam.state.SharedPrefs
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /**
@@ -40,6 +43,7 @@ class NhakoApplication : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        runCatching { AndroidJni.initContext(applicationContext) }
         prefs = SharedPrefs(this)
         app = AppState(RealEngine(this, scope), prefs, scope)
         notifier = Notifier(this)
@@ -70,25 +74,52 @@ class NhakoApplication : Application() {
         val cm = getSystemService(ConnectivityManager::class.java) ?: return
         runCatching {
             cm.registerDefaultNetworkCallback(object : ConnectivityManager.NetworkCallback() {
-                // The addresses last seen; null until the first report, which is the network the
-                // engine starts on anyway.
+                // The addresses and transport last seen; null until the first report, which is the
+                // network the engine starts on anyway.
                 private var addresses: List<String>? = null
+                private var lastLan: Boolean? = null
+                private var lastNetId: String? = null
+                private var debounceJob: Job? = null
+
+                private fun scheduleNetworkChanged() {
+                    debounceJob?.cancel()
+                    debounceJob = scope.launch {
+                        delay(350)
+                        app.engine.networkChanged()
+                    }
+                }
+
+                override fun onAvailable(network: Network) {
+                    val id = network.toString()
+                    if (lastNetId != null && lastNetId != id) scheduleNetworkChanged()
+                    lastNetId = id
+                }
 
                 override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) {
                     val lan = caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) || caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)
-                    scope.launch { app.onLan = lan }
+                    val flipped = lastLan != null && lastLan != lan
+                    lastLan = lan
+                    scope.launch {
+                        app.onLan = lan
+                        background.updateMulticast()
+                    }
+                    if (flipped) scheduleNetworkChanged()
                 }
 
                 override fun onLinkPropertiesChanged(network: Network, props: LinkProperties) {
                     val now = props.linkAddresses.map { it.toString() }.sorted()
-                    if (addresses != null && addresses != now) app.engine.networkChanged()
+                    if (addresses != null && addresses != now) scheduleNetworkChanged()
                     addresses = now
                 }
 
                 override fun onLost(network: Network) {
                     addresses = emptyList()
-                    app.engine.networkChanged()
-                    scope.launch { app.onLan = true }
+                    lastLan = false
+                    scope.launch {
+                        app.onLan = false
+                        background.updateMulticast()
+                    }
+                    scheduleNetworkChanged()
                 }
             })
         }

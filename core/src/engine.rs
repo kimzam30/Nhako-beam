@@ -790,19 +790,49 @@ impl Engine {
     }
 
     /// The network changed (Wi-Fi joined or left, local network access just allowed). Android
-    /// can't tell native code this itself, so the app calls it: the endpoint looks at its own
-    /// addresses again, the beacon at its adapters, and then nearby devices are looked for now
-    /// instead of at the next timer.
+    /// can't tell native code this itself, so the app calls it: stale LAN addresses are cleared,
+    /// the endpoint rebinds its sockets and waits briefly for relay readiness, the beacon refreshes
+    /// its adapters, and only then are Circle and nearby devices re-probed.
     pub fn network_changed(&self) {
         net::refresh_cgnat_overlay_cache();
+        let peer_ids: Vec<EndpointId> = {
+            let mut st = self.st();
+            st.nearby_checked.clear();
+            let ids: Vec<EndpointId> = st.devices.keys().copied().collect();
+            for d in st.devices.values_mut() {
+                d.nearby = false;
+            }
+            ids
+        };
+        for id in peer_ids {
+            self.inner.learned.remove_endpoint_info(id);
+        }
         let e = self.clone();
         self.spawn_bg(async move {
             e.endpoint().network_change().await;
+            if let Some(b) = &e.inner.beacon {
+                b.refresh_adapters();
+            }
+            let _ = tokio::time::timeout(Duration::from_millis(1500), e.endpoint().online()).await;
+            e.rescan();
+            // Cellular handoffs on Android often finish DNS/relay registration 1-2s after Wi-Fi
+            // drops; do one quiet follow-up probe for any trusted Circle device still unreachable.
+            tokio::time::sleep(Duration::from_millis(2500)).await;
+            let retry_ids: Vec<EndpointId> = {
+                let trusted: Vec<EndpointId> = e.store().state.trusted.iter().map(|d| d.id).collect();
+                let st = e.st();
+                trusted
+                    .into_iter()
+                    .filter(|id| st.devices.get(id).map(|d| !d.reachable).unwrap_or(true))
+                    .collect()
+            };
+            for id in retry_ids {
+                let e2 = e.clone();
+                e.spawn_bg(async move {
+                    e2.check_device(id).await;
+                });
+            }
         });
-        if let Some(b) = &self.inner.beacon {
-            b.refresh_adapters();
-        }
-        self.rescan();
     }
 
     /// Sends files to a device. Returns the transfer id.
@@ -3280,6 +3310,32 @@ mod tests {
         wait_for(&mut events, |e| matches!(e, EngineEvent::Incoming { .. })).await;
         assert_eq!(b.requests().len(), 1, "one waiting request per device that isn't yours");
         assert_eq!(held.iter().filter(|h| h.3).count(), 2, "the other two were turned away");
+        a.stop().await;
+        b.stop().await;
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn network_changed_clears_stale_lan_state_and_reprobes_peer() {
+        let mem = MemoryLookup::new();
+        let (a, b) = (engine(&mem, "a").await, engine(&mem, "b").await);
+        // Simulate a stale LAN-learned entry and nearby_checked timestamp before switching networks.
+        {
+            let mut st = a.st();
+            st.nearby_checked.insert(b.id(), Instant::now());
+            st.devices.entry(b.id()).or_default().nearby = true;
+        }
+        a.inner.learned.add_endpoint_info(iroh::EndpointAddr::from_parts(
+            b.id(),
+            [iroh::TransportAddr::Ip("192.0.2.1:9999".parse().unwrap())],
+        ));
+
+        a.network_changed();
+
+        {
+            let st = a.st();
+            assert!(st.nearby_checked.is_empty(), "stale nearby_checked entries must clear on network change");
+            assert!(!st.devices.get(&b.id()).unwrap().nearby, "stale nearby flag must clear on network change");
+        }
         a.stop().await;
         b.stop().await;
     }

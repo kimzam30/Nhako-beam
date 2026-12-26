@@ -1,0 +1,669 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Beam v2.2 Phase A: Solid-Blue Logo, OLED Compact UI, 4-Tab Settings & Unified Lofi Cues</title>
+<style>
+  :root {
+    --oled-rail: #000000;
+    --oled-feed: #0d0e12;
+    --oled-card: #161820;
+    --oled-elev: #1f222c;
+    --oled-hover: #242834;
+    --beam-blue: #1e78ff;
+    --beam-blue-soft: rgba(30, 120, 255, 0.16);
+    --nearby-green: #10b981;
+    --beam-gold: #ffd447;
+    --text-1: #f7f8fb;
+    --text-2: #9ba2b2;
+    --text-3: #646c7d;
+    --ghost: rgba(255, 255, 255, 0.055);
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", sans-serif;
+    background: #06070a;
+    color: var(--text-1);
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+  }
+  .toolbar {
+    position: sticky; top: 0; z-index: 40;
+    background: rgba(8, 9, 13, 0.92);
+    backdrop-filter: blur(14px);
+    padding: 12px 18px;
+    border-bottom: 1px solid rgba(255,255,255,0.06);
+    display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px;
+  }
+  .tb-title { display: flex; align-items: center; gap: 10px; font-weight: 750; font-size: 14px; }
+  .tb-pill {
+    font-size: 11px; font-weight: 700; padding: 3px 9px; border-radius: 999px;
+    background: var(--beam-blue-soft); color: #63a4ff;
+  }
+  .tb-group { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  .seg {
+    display: inline-flex; background: #13151c; border-radius: 999px; padding: 3px; gap: 2px;
+  }
+  .seg button {
+    border: 0; background: transparent; color: var(--text-2);
+    font-size: 12px; font-weight: 650; padding: 6px 12px; border-radius: 999px; cursor: pointer;
+    transition: background 140ms ease, color 140ms ease;
+  }
+  .seg button.active { background: var(--beam-blue); color: #fff; }
+  .seg button.active-gold { background: var(--beam-gold); color: #12100a; }
+
+  .stage {
+    flex: 1; display: grid; place-items: center; padding: 22px 16px 36px;
+  }
+  .frame {
+    background: var(--oled-feed);
+    border-radius: 28px;
+    overflow: hidden;
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    box-shadow: 0 28px 80px rgba(0, 0, 0, 0.72), 0 0 0 1px rgba(255, 255, 255, 0.08);
+    transition: width 220ms ease, height 220ms ease;
+  }
+  .frame.phone { width: 390px; height: 820px; }
+  .frame.tablet { width: 960px; height: 610px; }
+  .frame.desktop { width: 1040px; height: 660px; }
+
+  /* Solid-Blue Beam Brand Tile (Blip-style solid pop + smiling pixel mascot) */
+  .brand-tile {
+    background: var(--beam-blue);
+    display: inline-grid; place-items: center;
+    flex-shrink: 0;
+    box-shadow: 0 8px 22px rgba(30, 120, 255, 0.38);
+  }
+  .brand-tile.sm { width: 38px; height: 38px; border-radius: 11px; }
+  .brand-tile.md { width: 64px; height: 64px; border-radius: 18px; }
+  .brand-tile.lg { width: 116px; height: 116px; border-radius: 28px; }
+  .brand-tile.circle { border-radius: 50%; }
+
+  /* OLED Compact Header + Rail */
+  .oled-header {
+    background: var(--oled-rail);
+    padding: 16px 22px 8px;
+    display: flex; align-items: center; justify-content: space-between;
+    flex-shrink: 0;
+  }
+  .brand-lockup { display: flex; align-items: center; gap: 11px; }
+  .brand-word { font-size: 22px; font-weight: 800; letter-spacing: -0.03em; color: #fff; }
+  .hdr-actions { display: flex; align-items: center; gap: 6px; }
+  .hdr-btn {
+    width: 40px; height: 40px; border-radius: 50%; border: 0;
+    background: #14161c; color: var(--text-1);
+    display: grid; place-items: center; cursor: pointer;
+    transition: background 140ms ease;
+  }
+  .hdr-btn:hover { background: var(--oled-hover); }
+
+  .oled-rail {
+    background: var(--oled-rail);
+    padding: 6px 22px 20px;
+    flex-shrink: 0;
+  }
+  .rail-top {
+    display: flex; align-items: center; justify-content: space-between; margin-bottom: 14px;
+  }
+  .rail-title { font-size: 15px; font-weight: 650; color: #5aa0ff; }
+  /* Fixed min-width so Select -> Done NEVER shifts siblings */
+  .lock-btn {
+    min-width: 74px; height: 30px; border: 0; border-radius: 999px;
+    background: var(--beam-blue-soft); color: #63a4ff;
+    font-size: 12.5px; font-weight: 700; cursor: pointer;
+    display: inline-grid; place-items: center;
+    transition: background 140ms ease, color 140ms ease;
+  }
+  .lock-btn.active { background: var(--beam-blue); color: #fff; }
+
+  .rail-list {
+    display: flex; align-items: flex-start; gap: 18px; overflow-x: auto; padding: 4px 2px;
+    scrollbar-width: none;
+  }
+  .rail-list::-webkit-scrollbar { display: none; }
+  .dev-col {
+    width: 80px; flex-shrink: 0; display: flex; flex-direction: column; align-items: center; gap: 7px;
+    border: 0; background: transparent; color: var(--text-1); cursor: pointer;
+  }
+  .dev-disc {
+    width: 64px; height: 64px; border-radius: 50%; position: relative;
+    display: grid; place-items: center; color: #fff;
+    background: var(--beam-blue);
+    box-shadow: 0 8px 20px rgba(30, 120, 255, 0.32);
+    transition: transform 140ms ease;
+  }
+  .dev-col:hover .dev-disc { transform: translateY(-2px); }
+  .dev-disc.nearby { background: var(--nearby-green); box-shadow: 0 8px 20px rgba(16, 185, 129, 0.28); }
+  .dev-disc.code { background: #181b24; color: #63a4ff; box-shadow: none; }
+  .dev-col.selected .dev-disc {
+    box-shadow: 0 0 0 3px #000, 0 0 0 5.5px var(--beam-gold);
+  }
+  .chk {
+    position: absolute; right: -2px; bottom: -2px; width: 22px; height: 22px; border-radius: 50%;
+    background: var(--beam-gold); color: #12100a; border: 2.5px solid #000;
+    display: grid; place-items: center;
+  }
+  .dev-nm { font-size: 13px; font-weight: 600; max-width: 80px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .dev-tg { font-size: 11px; font-weight: 600; color: var(--text-2); margin-top: -4px; }
+  .dev-tg.circle { color: #5aa0ff; }
+  .ghost { width: 64px; height: 64px; border-radius: 50%; background: var(--ghost); flex-shrink: 0; }
+
+  /* OLED Lower Feed (CLS = 0: multi-send floats as overlay, never pushes mascot down) */
+  .oled-feed {
+    flex: 1; min-height: 0; background: var(--oled-feed);
+    padding: 20px 22px 144px; position: relative;
+    display: flex; flex-direction: column;
+  }
+  .feed-hdr { display: flex; align-items: center; justify-content: space-between; }
+  .feed-lbl { font-size: 15px; font-weight: 650; color: var(--text-2); }
+  .multi-float {
+    position: absolute; top: 14px; left: 22px; right: 22px; z-index: 8;
+    background: var(--oled-card); border-radius: 999px;
+    padding: 8px 8px 8px 18px;
+    display: flex; align-items: center; justify-content: space-between;
+    box-shadow: 0 12px 30px rgba(0,0,0,0.48);
+  }
+  .multi-float span { font-size: 13.5px; font-weight: 650; }
+  .multi-float button {
+    border: 0; background: var(--beam-blue); color: #fff;
+    padding: 7px 18px; border-radius: 999px; font-size: 13px; font-weight: 700; cursor: pointer;
+  }
+
+  .empty-center {
+    margin: auto; display: flex; flex-direction: column; align-items: center; text-align: center; gap: 10px;
+  }
+  .hero-mascot {
+    filter: drop-shadow(0 14px 30px rgba(255, 212, 71, 0.36));
+    animation: floatY 3.2s ease-in-out infinite;
+  }
+  @keyframes floatY { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-6px); } }
+  .empty-center h3 { font-size: 18px; font-weight: 700; }
+  .empty-center p { font-size: 13.5px; color: var(--text-2); }
+
+  /* Transparent Floating v2.0.4 Bottom Action Bar */
+  .float-bar {
+    position: absolute; left: 0; right: 0; bottom: 0; z-index: 10;
+    padding: 16px 18px 14px;
+    background: linear-gradient(180deg, rgba(13,14,18,0) 0%, rgba(13,14,18,0.88) 65%, rgba(13,14,18,0.98) 100%);
+    display: flex; flex-direction: column; align-items: center; pointer-events: none;
+  }
+  .bar-in { width: 100%; max-width: 480px; display: flex; flex-direction: column; gap: 9px; pointer-events: auto; }
+  .handle { width: 44px; height: 4.5px; border-radius: 999px; background: rgba(255,255,255,0.28); margin: 0 auto 2px; }
+  .row1 { display: flex; gap: 10px; }
+  .btn-main {
+    flex: 1; height: 48px; border: 0; border-radius: 999px; background: var(--beam-blue); color: #fff;
+    font-size: 14.5px; font-weight: 700; display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+    box-shadow: 0 10px 26px rgba(30, 120, 255, 0.38); cursor: pointer;
+  }
+  .btn-rnd {
+    width: 48px; height: 48px; border: 0; border-radius: 50%; background: var(--oled-elev); color: #fff;
+    display: grid; place-items: center; cursor: pointer; flex-shrink: 0;
+  }
+  .row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .btn-sec {
+    height: 42px; border: 0; border-radius: 999px; background: var(--oled-elev); color: #fff;
+    font-size: 13px; font-weight: 650; display: inline-flex; align-items: center; justify-content: center; gap: 7px; cursor: pointer;
+  }
+
+  /* Logo & Proportions Showcase Screen */
+  .sheet-scroll { flex: 1; overflow-y: auto; padding: 24px; display: flex; flex-direction: column; gap: 22px; background: var(--oled-feed); }
+  .sec-h { font-size: 13px; font-weight: 750; color: #5aa0ff; text-transform: uppercase; letter-spacing: 0.06em; }
+  .logo-grid { display: flex; flex-wrap: wrap; gap: 24px; align-items: flex-end; background: var(--oled-rail); padding: 22px; border-radius: 20px; }
+  .logo-item { display: flex; flex-direction: column; align-items: center; gap: 10px; }
+  .logo-item span { font-size: 12px; color: var(--text-2); font-weight: 600; }
+  .prop-compare { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 16px; }
+  .prop-card { background: var(--oled-card); border-radius: 18px; padding: 18px; display: flex; flex-direction: column; gap: 14px; }
+  .prop-card h4 { font-size: 13px; color: var(--text-2); }
+  .prop-card.good { box-shadow: 0 0 0 1.5px rgba(30, 120, 255, 0.55); }
+  .prop-card.good h4 { color: #5aa0ff; }
+
+  /* Minimalist 4-Tab Settings + Tap-to-Rename Modal */
+  .set-wrap { flex: 1; display: flex; flex-direction: column; background: var(--oled-feed); overflow: hidden; }
+  .set-top { background: var(--oled-rail); padding: 16px 20px 12px; display: flex; align-items: center; gap: 12px; }
+  .set-top h2 { font-size: 20px; font-weight: 800; }
+  .set-body { flex: 1; min-height: 0; display: flex; overflow: hidden; }
+  .frame.phone .set-body { flex-direction: column; }
+  .set-nav {
+    background: var(--oled-rail); padding: 8px 12px; display: flex; flex-direction: column; gap: 4px; width: 200px; flex-shrink: 0;
+  }
+  .frame.phone .set-nav {
+    width: 100%; flex-direction: row; display: grid; grid-template-columns: repeat(4, 1fr); padding: 6px 10px 10px;
+  }
+  .set-tab {
+    border: 0; background: transparent; color: var(--text-2); border-radius: 12px;
+    padding: 10px 12px; display: flex; align-items: center; gap: 10px; font-size: 13.5px; font-weight: 650; cursor: pointer;
+  }
+  .frame.phone .set-tab { flex-direction: column; gap: 4px; padding: 8px 4px; font-size: 11.5px; }
+  .set-tab.active { background: var(--beam-blue-soft); color: #63a4ff; }
+  .set-pane { flex: 1; overflow-y: auto; padding: 18px 22px; max-width: 640px; width: 100%; margin: 0 auto; display: flex; flex-direction: column; gap: 6px; }
+  .id-card {
+    background: var(--oled-card); border-radius: 18px; padding: 14px 16px; margin-bottom: 12px;
+    display: flex; align-items: center; gap: 14px;
+  }
+  .id-card strong { font-size: 16px; display: block; }
+  .id-card span { font-size: 12px; color: var(--text-2); }
+  .s-row {
+    display: flex; align-items: center; justify-content: space-between; gap: 14px;
+    padding: 13px 14px; border-radius: 14px; cursor: pointer; transition: background 140ms ease;
+  }
+  .s-row:hover { background: var(--oled-card); }
+  .s-row h4 { font-size: 14px; font-weight: 600; }
+  .s-row p { font-size: 12px; color: var(--text-2); margin-top: 2px; }
+  .s-val { font-size: 13px; color: #63a4ff; font-weight: 650; display: inline-flex; align-items: center; gap: 6px; flex-shrink: 0; }
+  .tog { width: 44px; height: 25px; border-radius: 999px; background: var(--oled-elev); position: relative; flex-shrink: 0; transition: background 150ms ease; }
+  .tog.on { background: var(--beam-blue); }
+  .tog::after { content: ""; position: absolute; left: 3px; top: 3px; width: 19px; height: 19px; border-radius: 50%; background: #fff; transition: transform 150ms ease; }
+  .tog.on::after { transform: translateX(19px); }
+
+  /* Rename Modal (Zero reflow on Settings page!) */
+  .modal-bg {
+    position: absolute; inset: 0; z-index: 30; background: rgba(0,0,0,0.72); backdrop-filter: blur(10px);
+    display: grid; place-items: center; padding: 20px;
+  }
+  .modal-card {
+    width: 100%; max-width: 340px; background: var(--oled-card); border-radius: 22px; padding: 20px;
+    display: flex; flex-direction: column; gap: 14px; box-shadow: 0 24px 60px rgba(0,0,0,0.65);
+  }
+  .modal-card h3 { font-size: 17px; font-weight: 750; }
+  .modal-card input {
+    width: 100%; padding: 12px 14px; border-radius: 12px; border: 1.5px solid rgba(30,120,255,0.55);
+    background: var(--oled-rail); color: #fff; font-size: 15px; outline: none;
+  }
+  .modal-btns { display: flex; justify-content: flex-end; gap: 8px; }
+  .m-btn { border: 0; padding: 9px 18px; border-radius: 999px; font-size: 13px; font-weight: 700; cursor: pointer; }
+  .m-btn.cancel { background: var(--oled-elev); color: var(--text-1); }
+  .m-btn.save { background: var(--beam-blue); color: #fff; }
+
+  /* Unified Lofi Tap Cues Demo */
+  .lofi-wrap { flex: 1; position: relative; overflow: hidden; background: #080a10; }
+  .lofi-img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+  .lofi-vig { position: absolute; inset: 0; background: linear-gradient(180deg, rgba(0,0,0,0.55) 0%, rgba(0,0,0,0) 24%, rgba(0,0,0,0) 64%, rgba(0,0,0,0.82) 100%); pointer-events: none; }
+  .lofi-top {
+    position: absolute; top: 14px; left: 18px; right: 18px; z-index: 6;
+    display: flex; align-items: center; justify-content: space-between;
+  }
+  .lofi-pills { display: flex; gap: 8px; }
+  .lofi-ctrl {
+    min-width: 84px; height: 32px; border: 0; border-radius: 999px;
+    background: rgba(10, 12, 18, 0.82); backdrop-filter: blur(12px); color: #fff;
+    font-size: 12px; font-weight: 700; cursor: pointer; padding: 0 13px;
+  }
+  .lofi-ctrl.active { background: var(--beam-gold); color: #12100a; }
+  /* UNIFIED CLICK TARGET: pill + soft glowing anchor are ONE single button >= 48px! */
+  .lofi-node {
+    position: absolute; z-index: 5; transform: translate(-50%, -50%);
+    min-width: 48px; min-height: 48px; padding: 6px;
+    border: 0; background: transparent; cursor: pointer;
+    display: flex; flex-direction: column; align-items: center; gap: 5px;
+  }
+  .node-ring {
+    width: 24px; height: 24px; border-radius: 50%;
+    background: rgba(30, 120, 255, 0.28);
+    border: 2px solid rgba(110, 180, 255, 0.9);
+    box-shadow: 0 0 18px rgba(30, 120, 255, 0.75);
+    display: grid; place-items: center;
+    transition: transform 150ms ease, background 150ms ease;
+  }
+  .node-dot { width: 8px; height: 8px; border-radius: 50%; background: #fff; }
+  .lofi-node:hover .node-ring { transform: scale(1.16); }
+  .lofi-node.sel .node-ring {
+    background: var(--beam-gold); border-color: #fff; box-shadow: 0 0 22px rgba(255, 212, 71, 0.9);
+  }
+  .node-pill {
+    padding: 5px 11px; border-radius: 999px;
+    background: rgba(8, 10, 16, 0.88); backdrop-filter: blur(10px);
+    color: #fff; font-size: 12px; font-weight: 700; white-space: nowrap;
+    box-shadow: 0 6px 16px rgba(0,0,0,0.45);
+    display: inline-flex; align-items: center; gap: 6px;
+  }
+  .lofi-node.sel .node-pill { background: var(--beam-gold); color: #12100a; }
+</style>
+</head>
+<body>
+<div class="toolbar">
+  <div class="tb-title">
+    <span>Beam v2.2 Phase A Draft</span>
+    <span class="tb-pill">Solid-Blue Logo · OLED · 4-Tab Settings · Unified Lofi Cues</span>
+  </div>
+  <div class="tb-group">
+    <div class="seg" id="vp-seg">
+      <button class="active" onclick="setVP('phone', this)">Phone</button>
+      <button onclick="setVP('tablet', this)">Tablet</button>
+      <button onclick="setVP('desktop', this)">Desktop</button>
+    </div>
+    <div class="seg" id="sc-seg">
+      <button class="active-gold" onclick="setScreen('oled', this)">OLED Compact</button>
+      <button onclick="setScreen('logo', this)">Logo &amp; Proportions</button>
+      <button onclick="setScreen('settings', this)">4-Tab Settings</button>
+      <button onclick="setScreen('lofi', this)">Unified Lofi Tap</button>
+    </div>
+  </div>
+</div>
+
+<div class="stage">
+  <div class="frame phone" id="frame"></div>
+</div>
+
+<script>
+const BOLT = (s) => `
+  <svg width="${s}" height="${s}" viewBox="8 0 44 50" shape-rendering="crispEdges">
+    <path fill="#7a3010" d="M21 1h24v1h-24zM20 2h1v1h-1zM45 2h1v1h-1zM19 3h1v1h-1zM45 3h1v1h-1zM19 4h1v1h-1zM45 4h2v1h-2zM19 5h1v1h-1zM44 5h1v1h-1zM47 5h1v1h-1zM18 6h1v1h-1zM44 6h1v1h-1zM47 6h1v1h-1zM18 7h1v1h-1zM43 7h1v1h-1zM47 7h1v1h-1zM17 8h1v1h-1zM42 8h1v1h-1zM46 8h1v1h-1zM17 9h1v1h-1zM24 9h2v1h-2zM34 9h2v1h-2zM42 9h1v1h-1zM45 9h1v1h-1zM17 10h1v1h-1zM23 10h1v1h-1zM25 10h2v1h-2zM33 10h1v1h-1zM35 10h2v1h-2zM41 10h1v1h-1zM45 10h1v1h-1zM16 11h1v1h-1zM23 11h4v1h-4zM33 11h4v1h-4zM41 11h1v1h-1zM44 11h1v1h-1zM16 12h1v1h-1zM23 12h4v1h-4zM33 12h4v1h-4zM40 12h1v1h-1zM44 12h1v1h-1zM15 13h1v1h-1zM24 13h2v1h-2zM34 13h2v1h-2zM39 13h1v1h-1zM43 13h1v1h-1zM15 14h1v1h-1zM39 14h1v1h-1zM42 14h1v1h-1zM15 15h1v1h-1zM38 15h1v1h-1zM42 15h1v1h-1zM14 16h1v1h-1zM28 16h1v1h-1zM31 16h1v1h-1zM38 16h1v1h-1zM41 16h1v1h-1zM14 17h1v1h-1zM29 17h2v1h-2zM38 17h1v1h-1zM41 17h1v1h-1zM14 18h1v1h-1zM38 18h7v1h-7zM13 19h1v1h-1zM45 19h1v1h-1zM13 20h1v1h-1zM46 20h1v1h-1zM12 21h1v1h-1zM45 21h3v1h-3zM12 22h1v1h-1zM44 22h1v1h-1zM12 23h1v1h-1zM44 23h1v1h-1zM11 24h1v1h-1zM43 24h1v1h-1zM47 24h1v1h-1zM11 25h1v1h-1zM42 25h1v1h-1zM46 25h1v1h-1zM11 26h1v1h-1zM41 26h1v1h-1zM45 26h1v1h-1zM12 27h1v1h-1zM40 27h1v1h-1zM44 27h1v1h-1zM13 28h11v1h-11zM39 28h1v1h-1zM44 28h1v1h-1zM13 29h1v1h-1zM24 29h1v1h-1zM38 29h1v1h-1zM43 29h1v1h-1zM13 30h1v1h-1zM24 30h1v1h-1zM37 30h1v1h-1zM42 30h1v1h-1zM14 31h11v1h-11zM37 31h1v1h-1zM41 31h1v1h-1zM24 32h1v1h-1zM36 32h1v1h-1zM40 32h1v1h-1zM24 33h1v1h-1zM35 33h1v1h-1zM39 33h1v1h-1zM23 34h1v1h-1zM34 34h1v1h-1zM38 34h1v1h-1zM23 35h1v1h-1zM33 35h1v1h-1zM37 35h1v1h-1zM23 36h1v1h-1zM32 36h1v1h-1zM37 36h1v1h-1zM22 37h1v1h-1zM31 37h1v1h-1zM36 37h1v1h-1zM22 38h1v1h-1zM30 38h1v1h-1zM35 38h1v1h-1zM22 39h1v1h-1zM29 39h1v1h-1zM34 39h1v1h-1zM22 40h1v1h-1zM29 40h1v1h-1zM33 40h1v1h-1zM21 41h1v1h-1zM28 41h1v1h-1zM32 41h1v1h-1zM21 42h1v1h-1zM27 42h1v1h-1zM31 42h1v1h-1zM21 43h1v1h-1zM26 43h1v1h-1zM30 43h1v1h-1zM21 44h1v1h-1zM25 44h1v1h-1zM29 44h1v1h-1zM21 45h1v1h-1zM24 45h1v1h-1zM29 45h1v1h-1zM21 46h1v1h-1zM23 46h1v1h-1zM28 46h1v1h-1zM22 47h1v1h-1zM27 47h1v1h-1z"/>
+    <path fill="#ffd93b" d="M21 3h23v1h-23zM21 4h23v1h-23zM21 5h22v1h-22zM20 6h22v1h-22zM20 7h22v1h-22zM19 8h22v1h-22zM19 9h22v1h-22zM19 10h21v1h-21zM18 11h21v1h-21zM18 12h21v1h-21zM17 13h21v1h-21zM17 14h21v1h-21zM17 15h21v1h-21zM16 16h22v1h-22zM16 17h22v1h-22zM16 18h22v1h-22zM15 19h23v1h-23zM15 20h29v1h-29zM14 21h30v1h-30zM14 22h29v1h-29zM14 23h28v1h-28zM13 24h28v1h-28zM13 25h27v1h-27zM24 26h15v1h-15zM25 27h13v1h-13zM25 28h12v1h-12zM26 29h11v1h-11zM26 30h10v1h-10zM26 31h9v1h-9zM26 32h8v1h-8zM26 33h7v1h-7zM25 34h7v1h-7zM25 35h6v1h-6zM25 36h5v1h-5zM24 37h5v1h-5zM24 38h4v1h-4zM24 39h4v1h-4zM24 40h3v1h-3zM23 41h3v1h-3zM23 42h2v1h-2zM23 43h1v1h-1z"/>
+    <path fill="#7a3010" d="M24 10h2v3h-2zM34 10h2v3h-2zM29 16h2v2h-2z"/>
+    <path fill="#ffffff" d="M24 10h1v1h-1zM34 10h1v1h-1z"/>
+    <path fill="#ff9a6b" d="M21 14h3v1h-3zM36 14h3v1h-3z"/>
+  </svg>`;
+
+const IC = {
+  phone: `<svg width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><rect x="7" y="2" width="10" height="20" rx="2.5"/><line x1="11" y1="18" x2="13" y2="18"/></svg>`,
+  tablet: `<svg width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><rect x="4" y="3" width="16" height="18" rx="2.5"/><line x1="11" y1="17.5" x2="13" y2="17.5"/></svg>`,
+  desktop: `<svg width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><rect x="2.5" y="4" width="19" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg>`,
+  qr: `<svg width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><path d="M14 14h3v3h-3zM19 19h2v2h-2z"/></svg>`,
+  devices: `<svg width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.9" viewBox="0 0 24 24"><rect x="2" y="5" width="13" height="10" rx="2"/><rect x="17" y="9" width="5" height="10" rx="1.2"/></svg>`,
+  history: `<svg width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.9" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>`,
+  gear: `<svg width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.9" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3h.1a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8v.1a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>`,
+  send: `<svg width="18" height="18" fill="currentColor" viewBox="0 0 24 24"><path d="M21.4 2.6a1 1 0 0 0-1.05-.22l-18 7a1 1 0 0 0 .08 1.88l7.3 2.43 2.43 7.3a1 1 0 0 0 .95.68h.06a1 1 0 0 0 .93-.64l7-18a1 1 0 0 0-.22-1.05z"/></svg>`,
+  folder: `<svg width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>`,
+  text: `<svg width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9" viewBox="0 0 24 24"><path d="M4 7V4h16v3M9 20h6M12 4v16"/></svg>`,
+  clip: `<svg width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9" viewBox="0 0 24 24"><rect x="8" y="2" width="8" height="4" rx="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/></svg>`,
+  check: `<svg width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.8" viewBox="0 0 24 24"><path d="M5 13l4 4L19 7"/></svg>`,
+};
+
+let vp = 'phone';
+let screen = 'oled';
+let selecting = false;
+let selected = new Set();
+let setTab = 0;
+let deviceName = "Kim's Flip5";
+let renameOpen = false;
+let alwaysReady = false; // Blip-style default OFF (FCM push wake, zero persistent notification!)
+let lofiSelect = false;
+let lofiSelected = new Set(['dev1']);
+
+const DEVICES = [
+  { id: 'dev1', name: 'kimmain', tag: 'My Circle', circle: true, icon: IC.desktop },
+  { id: 'dev2', name: "Kim's S9 FE", tag: 'My Circle', circle: true, icon: IC.tablet },
+  { id: 'dev3', name: "Kim's A5", tag: 'Nearby', circle: false, icon: IC.desktop },
+  { id: 'dev4', name: "Kim's S24+", tag: 'Nearby', circle: false, icon: IC.phone },
+];
+
+function setVP(v, btn) {
+  vp = v;
+  document.querySelectorAll('#vp-seg button').forEach(b => b.classList.remove('active'));
+  btn.classList.add('active');
+  const f = document.getElementById('frame');
+  f.className = 'frame ' + v;
+  render();
+}
+
+function setScreen(s, btn) {
+  screen = s;
+  document.querySelectorAll('#sc-seg button').forEach(b => b.classList.remove('active-gold'));
+  btn.classList.add('active-gold');
+  render();
+}
+
+function toggleSelect() {
+  selecting = !selecting;
+  if (!selecting) selected.clear();
+  render();
+}
+
+function tapDevice(id) {
+  if (!selecting) return;
+  if (selected.has(id)) selected.delete(id);
+  else selected.add(id);
+  render();
+}
+
+function saveRename() {
+  const v = document.getElementById('rename-input')?.value.trim();
+  if (v) deviceName = v;
+  renameOpen = false;
+  render();
+}
+
+function render() {
+  const f = document.getElementById('frame');
+
+  if (screen === 'logo') {
+    f.innerHTML = `
+      <div class="sheet-scroll">
+        <div class="sec-h">1. New Solid-Blue Beam Logo (Like Blip · Zero Stars)</div>
+        <div class="logo-grid">
+          <div class="logo-item"><div class="brand-tile lg">${BOLT(78)}</div><span>App Icon (Squircle)</span></div>
+          <div class="logo-item"><div class="brand-tile lg circle">${BOLT(76)}</div><span>Android Circle</span></div>
+          <div class="logo-item"><div class="brand-tile md">${BOLT(42)}</div><span>Desktop Dock</span></div>
+          <div class="logo-item"><div class="brand-tile sm">${BOLT(26)}</div><span>Top Header (38-40dp)</span></div>
+        </div>
+
+        <div class="sec-h">2. Top-Left &amp; Mid-Screen Mascot Proportion Fix</div>
+        <div class="prop-compare">
+          <div class="prop-card">
+            <h4>Before (Too Small &amp; Timid)</h4>
+            <div style="display:flex;align-items:center;gap:8px;padding:10px;background:#000;border-radius:12px;">
+              ${BOLT(24)}<span style="font-size:20px;font-weight:800;">Beam</span>
+            </div>
+            <div style="display:grid;place-items:center;padding:16px;background:#0d0e12;border-radius:12px;">
+              ${BOLT(54)}
+              <span style="font-size:12px;color:#9ba2b2;margin-top:6px;">54px center (lost on tablet/phone)</span>
+            </div>
+          </div>
+          <div class="prop-card good">
+            <h4>After (Balanced &amp; Confident)</h4>
+            <div style="display:flex;align-items:center;gap:11px;padding:10px;background:#000;border-radius:12px;">
+              <div class="brand-tile sm">${BOLT(26)}</div><span style="font-size:22px;font-weight:800;">Beam</span>
+            </div>
+            <div style="display:grid;place-items:center;padding:16px;background:#0d0e12;border-radius:12px;">
+              <div class="hero-mascot">${BOLT(92)}</div>
+              <span style="font-size:12px;color:#5aa0ff;margin-top:6px;font-weight:650;">92px floating mascot · bold presence</span>
+            </div>
+          </div>
+        </div>
+      </div>`;
+    return;
+  }
+
+  if (screen === 'settings') {
+    const tabs = ['General', 'My Circle', 'Appearance', 'Advanced'];
+    const panes = [
+      `
+        <div class="id-card">
+          <div class="brand-tile md" style="width:48px;height:48px;border-radius:14px;">${BOLT(32)}</div>
+          <div><strong>${deviceName}</strong><span>My Circle · Ready via FCM Wake</span></div>
+        </div>
+        <div class="s-row" onclick="renameOpen=true;render()">
+          <div><h4>Device name</h4><p>Tap to rename (no janky bolt pop)</p></div>
+          <span class="s-val">${deviceName} ›</span>
+        </div>
+        <div class="s-row">
+          <div><h4>Save location</h4><p>Download/Nhako Beam</p></div>
+          <span class="s-val">Change ›</span>
+        </div>
+        <div class="s-row">
+          <div><h4>Who can send to me</h4><p>My Circle only · Auto-accept on</p></div>
+          <span class="s-val">My Circle ›</span>
+        </div>
+        <div class="s-row" onclick="alwaysReady=!alwaysReady;render()">
+          <div><h4>Always-on local listener</h4><p>${alwaysReady ? 'Active 24/7 (shows status notification)' : 'Off by default (FCM push wake · zero notification like Blip)'}</p></div>
+          <div class="tog ${alwaysReady ? 'on' : ''}"></div>
+        </div>
+      `,
+      `
+        <div class="s-row"><div><h4>kimmain</h4><p>My Circle · Auto-accept on</p></div><span class="s-val" style="color:#10b981">Online</span></div>
+        <div class="s-row"><div><h4>Kim's S9 FE</h4><p>My Circle · Auto-accept on</p></div><span class="s-val" style="color:#10b981">Online</span></div>
+        <div class="s-row"><div><h4>Kim's A5</h4><p>Nearby · Tap to trust</p></div><span class="s-val">Trust</span></div>
+      `,
+      `
+        <div class="s-row"><div><h4>Home style</h4><p>OLED Compact · Lofi Room (6 HD rooms)</p></div><span class="s-val">Compact ›</span></div>
+        <div class="s-row"><div><h4>Theme</h4><p>OLED Dark · Light · System</p></div><span class="s-val">OLED Dark ›</span></div>
+        <div class="s-row"><div><h4>Sounds</h4><p>Soft (device-detected audio removed)</p></div><span class="s-val">Soft ›</span></div>
+      `,
+      `
+        <div class="s-row"><div><h4>Relay servers</h4><p>Public E2EE relays (RM0)</p></div><span class="s-val">Auto ›</span></div>
+        <div class="s-row"><div><h4>Copy diagnostics</h4><p>Network &amp; transfer log</p></div><span class="s-val">Copy</span></div>
+        <div class="s-row"><div><h4>Beam v2.2.0</h4><p>Up to date · By Nhako</p></div><span class="s-val">Check</span></div>
+      `,
+    ];
+    f.innerHTML = `
+      <div class="set-wrap">
+        <div class="set-top">
+          <button class="hdr-btn" onclick="setScreen('oled', document.querySelector('#sc-seg button'))">←</button>
+          <h2>Settings</h2>
+        </div>
+        <div class="set-body">
+          <div class="set-nav">
+            ${tabs.map((t, i) => `<button class="set-tab ${setTab === i ? 'active' : ''}" onclick="setTab=${i};render()">${t}</button>`).join('')}
+          </div>
+          <div class="set-pane">${panes[setTab]}</div>
+        </div>
+      </div>
+      ${renameOpen ? `
+        <div class="modal-bg" onclick="renameOpen=false;render()">
+          <div class="modal-card" onclick="event.stopPropagation()">
+            <h3>Rename this device</h3>
+            <input id="rename-input" value="${deviceName}" maxlength="32" autofocus />
+            <div class="modal-btns">
+              <button class="m-btn cancel" onclick="renameOpen=false;render()">Cancel</button>
+              <button class="m-btn save" onclick="saveRename()">Save</button>
+            </div>
+          </div>
+        </div>` : ''}`;
+    return;
+  }
+
+  if (screen === 'lofi') {
+    const isPort = vp === 'phone';
+    const bg = isPort ? 'lofi-themes/04-bright-gamer-port.jpg?v=2' : 'lofi-themes/04-bright-gamer.jpg?v=2';
+    const nodes = isPort
+      ? [
+          { id: 'dev1', name: 'kimmain', x: 74, y: 40 },
+          { id: 'dev2', name: "Kim's S9 FE", x: 26, y: 47 },
+          { id: 'dev3', name: "Kim's A5", x: 30, y: 66 },
+        ]
+      : [
+          { id: 'dev1', name: 'kimmain', x: 24, y: 44 },
+          { id: 'dev2', name: "Kim's S9 FE", x: 82, y: 46 },
+          { id: 'dev3', name: "Kim's A5", x: 22, y: 62 },
+        ];
+    f.innerHTML = `
+      <div class="lofi-wrap">
+        <img class="lofi-img" src="${bg}" alt="Lofi Room" />
+        <div class="lofi-vig"></div>
+        <div class="lofi-top">
+          <div class="brand-lockup">
+            <div class="brand-tile sm">${BOLT(26)}</div>
+            <span class="brand-word">Beam</span>
+          </div>
+          <div class="lofi-pills">
+            <button class="lofi-ctrl ${lofiSelect ? 'active' : ''}" onclick="lofiSelect=!lofiSelect;render()">${lofiSelect ? 'Done' : 'Select'}</button>
+            <button class="hdr-btn" onclick="setScreen('settings', document.querySelectorAll('#sc-seg button')[2])">${IC.gear}</button>
+          </div>
+        </div>
+        ${nodes.map(n => {
+          const isSel = lofiSelect && lofiSelected.has(n.id);
+          return `
+            <button class="lofi-node ${isSel ? 'sel' : ''}" style="left:${n.x}%;top:${n.y}%;" onclick="if(lofiSelect){lofiSelected.has('${n.id}')?lofiSelected.delete('${n.id}'):lofiSelected.add('${n.id}');render();}">
+              <span class="node-ring">${isSel ? IC.check : '<span class="node-dot"></span>'}</span>
+              <span class="node-pill">${n.name}</span>
+            </button>`;
+        }).join('')}
+        <div class="float-bar">
+          <div class="bar-in">
+            <div class="handle"></div>
+            <div class="row1">
+              <button class="btn-main">${IC.send} Send files</button>
+              <button class="btn-rnd">${IC.folder}</button>
+              <button class="btn-rnd">${IC.text}</button>
+              <button class="btn-rnd">${IC.clip}</button>
+            </div>
+            <div class="row2">
+              <button class="btn-sec">${IC.qr} Your code</button>
+              <button class="btn-sec">Scan code</button>
+            </div>
+          </div>
+        </div>
+      </div>`;
+    return;
+  }
+
+  // Default: OLED Compact Home (CLS = 0)
+  const ghosts = vp === 'phone' ? 1 : 6;
+  const heroSize = vp === 'phone' ? 84 : 96;
+  f.innerHTML = `
+    <div class="oled-header">
+      <div class="brand-lockup">
+        <div class="brand-tile sm">${BOLT(26)}</div>
+        <span class="brand-word">Beam</span>
+      </div>
+      <div class="hdr-actions">
+        <button class="hdr-btn" title="Devices">${IC.devices}</button>
+        <button class="hdr-btn" title="History">${IC.history}</button>
+        <button class="hdr-btn" title="Settings" onclick="setScreen('settings', document.querySelectorAll('#sc-seg button')[2])">${IC.gear}</button>
+      </div>
+    </div>
+    <div class="oled-rail">
+      <div class="rail-top">
+        <span class="rail-title">Send directly</span>
+        <button class="lock-btn ${selecting ? 'active' : ''}" onclick="toggleSelect()">${selecting ? 'Done' : 'Select'}</button>
+      </div>
+      <div class="rail-list">
+        ${DEVICES.map(d => {
+          const isSel = selecting && selected.has(d.id);
+          return `
+            <button class="dev-col ${isSel ? 'selected' : ''}" onclick="tapDevice('${d.id}')">
+              <span class="dev-disc ${d.circle ? '' : 'nearby'}">
+                ${d.icon}
+                ${isSel ? `<span class="chk">${IC.check}</span>` : ''}
+              </span>
+              <span class="dev-nm">${d.name}</span>
+              <span class="dev-tg ${d.circle ? 'circle' : ''}">${d.tag}</span>
+            </button>`;
+        }).join('')}
+        <button class="dev-col">
+          <span class="dev-disc code">${IC.qr}</span>
+          <span class="dev-nm">Use code</span>
+        </button>
+        ${Array.from({ length: ghosts }, () => `<span class="ghost"></span>`).join('')}
+      </div>
+    </div>
+    <div class="oled-feed">
+      <div class="feed-hdr">
+        <span class="feed-lbl">Transfers</span>
+      </div>
+      ${selecting && selected.size > 0 ? `
+        <div class="multi-float">
+          <span>${selected.size} selected</span>
+          <button>Send</button>
+        </div>` : ''}
+      <div class="empty-center">
+        <div class="hero-mascot">${BOLT(heroSize)}</div>
+        <h3>Ready to receive</h3>
+        <p>Tap a device above or drop files.</p>
+      </div>
+    </div>
+    <div class="float-bar">
+      <div class="bar-in">
+        <div class="handle"></div>
+        <div class="row1">
+          <button class="btn-main">${IC.send} Send files</button>
+          <button class="btn-rnd">${IC.folder}</button>
+          <button class="btn-rnd">${IC.text}</button>
+          <button class="btn-rnd">${IC.clip}</button>
+        </div>
+        <div class="row2">
+          <button class="btn-sec">${IC.qr} Your code</button>
+          <button class="btn-sec">Scan code</button>
+        </div>
+      </div>
+    </div>`;
+}
+
+render();
+</script>
+</body>
+</html>

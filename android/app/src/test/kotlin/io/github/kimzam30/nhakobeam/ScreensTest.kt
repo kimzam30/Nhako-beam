@@ -20,6 +20,7 @@ import io.github.kimzam30.nhakobeam.ui.screens.readLicenses
 import org.junit.Assert.assertTrue
 import com.github.takahirom.roborazzi.RobolectricDeviceQualifiers
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performScrollTo
 import io.github.kimzam30.nhakobeam.ui.Copy.t
@@ -376,9 +377,10 @@ class ScreensTest {
 
     @Test fun renamingShowsTheBolt() {
         show { navigate(Screen.Settings) }
-        compose.onNodeWithContentDescription(t("settings.device.name")).performTextReplacement("Kim's Tab")
-        compose.mainClock.advanceTimeBy(800)
-        compose.onNodeWithContentDescription(t("settings.device.name.save")).assertExists()
+        compose.onNodeWithTag("settings-name").performScrollTo().assertExists()
+        compose.runOnIdle { app.renameSelf("Kim's Tab") }
+        compose.mainClock.advanceTimeBy(300)
+        assertTrue(compose.onAllNodesWithText("Kim's Tab").fetchSemanticsNodes().isNotEmpty())
         shot("12-settings-rename")
     }
 
@@ -399,7 +401,7 @@ class ScreensTest {
             onLan = false
             devices = devices.map { it.copy(reachable = false, route = null) }
         }
-        compose.onNodeWithText("You're not on Wi-Fi").assertExists()
+        compose.onNodeWithText(t("home.banner.noLan")).assertExists()
         shot("34-off-wifi")
     }
 

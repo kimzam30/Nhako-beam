@@ -1,62 +1,177 @@
 <script lang="ts">
-  // Home's room: a person asleep at a desk, your devices on the furniture, the bolt as a trophy on
-  // the shelf. Pre-rendered art (design/room/build.mjs) in layers, so only what moves redraws. Each
-  // device keeps a real button over its drawing (DeviceOrb), so clicking, dropping files, the
-  // keyboard and screen readers work. The Compose twin is android/.../ui/components/Room.kt.
-  import { springIn, quickOut, stagger } from '../lib/motion/transitions';
+  // Adaptive high-detail Lofi Room (6 themes × Landscape 16:9 & Portrait 9:16 WebP) with
+  // grid-measured borderless room-item hotspots, compact device pills, and Multi-Send Select mode.
   import { app } from '../lib/state/app.svelte';
   import { prefs } from '../lib/state/prefs.svelte';
-  import { percent } from '../lib/format';
+  import { t } from '../lib/copy';
   import { mascotMood, nextChange } from '../lib/stage/mood';
-  import { deviceArt, fitRoom, ROOM, roomImage, roomTags, type RoomLayout } from '../lib/stage/room';
-  import DeviceOrb from './DeviceOrb.svelte';
+  import { roomThemeById, type RoomItemAnchor } from '../lib/stage/roomThemes';
+  import type { Device } from '../lib/engine/types';
+  import type { RoomLayout } from '../lib/stage/room';
+  import Icon from './Icon.svelte';
 
   interface Props {
     width: number;
     height: number;
     layout: RoomLayout;
+    selectedIds?: string[];
+    selecting?: boolean;
     onpick: (deviceId: string) => void;
   }
 
-  let { width, height, layout, onpick }: Props = $props();
+  let { width, height, layout, selectedIds = $bindable([]), selecting = $bindable(false), onpick }: Props = $props();
 
-  const fit = $derived(fitRoom(width, height));
-  const view = $derived(ROOM.views[fit.view]);
-  const who = $derived(prefs.roomPerson);
-  const sx = (x: number) => fit.ox + x * fit.k;
-  const sy = (y: number) => fit.oy + y * fit.k;
-  const box = (x: number, y: number, w: number, h: number) => `left:${sx(x)}px;top:${sy(y)}px;width:${w * fit.k}px;height:${h * fit.k}px;`;
-  const P = ROOM.person;
-  const boltU = ROOM.bolt.size / ROOM.boltLit.unit;
+  const MAX_DEVICES = 8;
+  const kindIcon: Record<Device['kind'], string> = {
+    laptop: 'laptop',
+    desktop: 'desktop-tower',
+    phone: 'device-mobile',
+    tablet: 'device-tablet',
+  };
 
-  const shown = $derived(layout.room);
-  // Farthest first, so a nearer device stands in front.
-  const byDepth = $derived([...shown].sort((a, b) => b.z - a.z));
-  const tags = $derived(roomTags(shown, fit, width));
+  const isPortrait = $derived(height > width);
+  const theme = $derived(roomThemeById(prefs.roomPerson));
+  const bgSrc = $derived(isPortrait ? theme.port : theme.land);
+  const anchors = $derived(isPortrait ? theme.itemsPort : theme.itemsLand);
 
-  // ---------- Who's moving, what the sleeper does ----------
-
-  const moving = $derived(app.activeTransfers.find((x) => x.status === 'transferring' || x.status === 'connecting' || x.status === 'reconnecting'));
-  const target = $derived(moving ? shown.find((q) => q.device.id === moving.deviceId) : undefined);
-  const searching = $derived(app.discovery === 'searching');
-  const thread = $derived.by(() => {
-    if (!target) return '';
-    const ax = sx(ROOM.bolt.threadX), ay = sy(ROOM.bolt.threadY), ex = sx((target.box.x0 + target.box.x1) / 2), ey = sy((target.box.y0 + target.box.y1) / 2);
-    return `M${ax} ${ay} Q${(ax + ex) / 2} ${Math.min(ay, ey) - 90 * fit.k} ${ex} ${ey}`;
+  // Pair online-first room devices to the room's measured item anchors (upper/middle safe zones first).
+  const orderedDevices = $derived.by(() => {
+    const all = [...layout.room.map((r) => r.device), ...layout.rest];
+    return all.sort((a, b) => {
+      const aLive = a.reachable || a.wakeable ? 1 : 0;
+      const bLive = b.reachable || b.wakeable ? 1 : 0;
+      if (aLive !== bLive) return bLive - aLive;
+      return a.name.localeCompare(b.name);
+    });
   });
 
-  let hovered = $state<string | null>(null);
-  const lookAt = $derived(app.drag?.nearId ?? hovered);
+  let assignMode = $state(false);
+
+  // Resolve anchor -> device map: honor persisted per-room bindings first, then auto-fill remaining devices.
+  const anchorDeviceMap = $derived.by(() => {
+    const explicit = prefs.roomBindings[theme.id] ?? {};
+    const byId = new Map(orderedDevices.map((d) => [d.id, d]));
+    const result = new Map<string, Device>();
+    const used = new Set<string>();
+    for (const anchor of anchors) {
+      const boundId = explicit[anchor.id];
+      const dev = boundId ? byId.get(boundId) : undefined;
+      if (dev && !used.has(dev.id)) {
+        result.set(anchor.id, dev);
+        used.add(dev.id);
+      }
+    }
+    const unbound = orderedDevices.filter((d) => !used.has(d.id));
+    let idx = 0;
+    for (const anchor of anchors) {
+      if (idx >= unbound.length) break;
+      if (!result.has(anchor.id)) {
+        result.set(anchor.id, unbound[idx++]!);
+      }
+    }
+    return result;
+  });
+
+  const placements = $derived.by(() => {
+    const out: { device: Device | null; anchor: RoomItemAnchor }[] = [];
+    for (const anchor of anchors) {
+      const device = anchorDeviceMap.get(anchor.id) ?? null;
+      if (!assignMode && !device) continue;
+      out.push({ device, anchor });
+    }
+    return out;
+  });
+
+  function toggleAssignMode() {
+    assignMode = !assignMode;
+    if (assignMode && selecting) {
+      selecting = false;
+      selectedIds = [];
+    }
+  }
+
+  function handleAnchorAssign(anchor: RoomItemAnchor, current: Device | null) {
+    if (!orderedDevices.length) return;
+    const curIdx = current ? orderedDevices.findIndex((d) => d.id === current.id) : -1;
+    let next: Device | null = null;
+    if (curIdx < 0) {
+      const assignedIds = new Set(Array.from(anchorDeviceMap.values()).map((d) => d.id));
+      next = orderedDevices.find((d) => !assignedIds.has(d.id)) ?? orderedDevices[0] ?? null;
+    } else if (curIdx + 1 < orderedDevices.length) {
+      next = orderedDevices[curIdx + 1] ?? null;
+    } else {
+      next = null;
+    }
+    prefs.setRoomBinding(theme.id, anchor.id, next?.id ?? null);
+  }
+
+  const sendableCount = $derived(orderedDevices.filter((d) => d.reachable || d.wakeable).length);
+  const selectedSet = $derived(new Set(selectedIds));
+
+  // Keep multi-select clean if devices go offline.
+  $effect(() => {
+    if (selecting && sendableCount < 2) {
+      selecting = false;
+      selectedIds = [];
+    }
+  });
+
+  function toggleSelectMode() {
+    if (selecting) {
+      selecting = false;
+      selectedIds = [];
+    } else {
+      selecting = true;
+    }
+  }
+
+  function handleDeviceClick(d: Device) {
+    if (!d.reachable && !d.wakeable) return;
+    if (selecting) {
+      if (selectedSet.has(d.id)) {
+        selectedIds = selectedIds.filter((id) => id !== d.id);
+      } else if (selectedIds.length >= MAX_DEVICES) {
+        app.toast(t('send.many.max', { count: MAX_DEVICES }), 'warning');
+      } else {
+        selectedIds = [...selectedIds, d.id];
+      }
+      return;
+    }
+    onpick(d.id);
+  }
+
+  function handleContext(e: MouseEvent, d: Device) {
+    e.preventDefault();
+    app.sheet = { kind: 'device', deviceId: d.id };
+  }
+
+  function registerOrb(el: HTMLElement, id: string | null) {
+    let current = id;
+    if (current) app.orbEls.set(current, el);
+    return {
+      update(next: string | null) {
+        if (current && app.orbEls.get(current) === el) app.orbEls.delete(current);
+        current = next;
+        if (current) app.orbEls.set(current, el);
+      },
+      destroy() {
+        if (current && app.orbEls.get(current) === el) app.orbEls.delete(current);
+      },
+    };
+  }
+
+  // Keep mascot mood semantics intact for screen readers & tests.
+  const moving = $derived(app.activeTransfers.find((x) => x.status === 'transferring' || x.status === 'connecting' || x.status === 'reconnecting'));
   let now = $state(Date.now());
   const moodInput = $derived({
     now,
     started: app.engineReady,
     offline: app.discovery === 'offline',
-    searching,
-    devices: shown.length,
+    searching: app.discovery === 'searching',
+    devices: placements.length,
     sending: moving?.direction === 'send',
     receiving: moving?.direction === 'receive',
-    looking: !!lookAt,
+    looking: !!app.drag?.nearId,
     moments: app.moments,
   });
   const mood = $derived(mascotMood(moodInput));
@@ -66,116 +181,89 @@
     const timer = setTimeout(() => (now = Date.now()), at - Date.now() + 20);
     return () => clearTimeout(timer);
   });
-  $effect(() => {
-    void app.moments.found;
-    void app.moments.done;
-    void app.moments.failed;
-    now = Date.now();
-  });
-
-  // A device that turns up while you watch: the trophy flashes and the device springs in.
-  let arcs = $state(0);
-  let flash = $state(false);
-  const known = new Set<string>();
-  $effect(() => {
-    const ids = shown.map((q) => q.device.id);
-    for (const { device } of shown) {
-      if (known.has(device.id)) continue;
-      known.add(device.id);
-      if (prefs.reducedMotion || !(device.reachable || device.wakeable)) continue;
-      arcs++;
-      flash = true;
-      setTimeout(() => (flash = false), 500);
-    }
-    for (const id of [...known]) if (!ids.includes(id)) known.delete(id);
-  });
-  let seen = 0;
-  function delayFor(i: number) {
-    const d = seen < 6 ? stagger(i) : 0;
-    seen++;
-    return d;
-  }
-
-  const dust = Array.from({ length: 22 }, (_, i) => ({ u: ((i * 37) % 100) / 100, v: ((i * 61) % 100) / 100, d: 7 + ((i * 13) % 80) / 10, delay: -((i * 29) % 120) / 10 }));
-  const rain = Array.from({ length: 22 }, (_, i) => ({ u: ((i * 43) % 100) / 100, d: 0.8 + ((i * 7) % 6) / 10, delay: -((i * 19) % 20) / 10 }));
-  const [c0, c1, c2, c3] = ROOM.cone as [number[], number[], number[], number[]];
-  const dustAt = (u: number, v: number) => {
-    const lx = c0[0]! + (c3[0]! - c0[0]!) * v, rx = c1[0]! + (c2[0]! - c1[0]!) * v;
-    return [lx + (rx - lx) * u, c0[1]! + (c3[1]! - c0[1]!) * v] as const;
-  };
-
-  const MOOD_WORDS: Record<string, string> = { idle: 'ready', looking: 'looking around', happy: 'happy', sending: 'sending', receiving: 'receiving', done: 'done', failed: 'something went wrong', asleep: 'asleep', offline: 'offline', loading: 'starting' };
 </script>
 
 <div
   class="radar room"
-  class:awake={!!moving}
-  class:dragging={!!app.drag}
   class:recede={!!app.sheet}
-  style:--k={fit.k}
   data-testid="radar"
+  data-stage="room"
+  data-theme-room={theme.id}
   data-discovery={app.discovery}
   data-mood={mood}
-  data-arcs={arcs}
   role="presentation"
 >
-  <img class="art" alt="" src={roomImage(`room-${who}-${fit.view}`)} style={box(view.x, view.y, view.w, view.h)} />
-  <span class="me" style:left="{sx(745)}px" style:top="{sy(633)}px" role="img" aria-label="{app.selfName || 'This device'}, this device, {MOOD_WORDS[mood]}" data-testid="mascot" data-state={mood}></span>
+  <img class="room-art" src={bgSrc} alt="" draggable="false" />
+  <div class="room-vignette" aria-hidden="true"></div>
 
-  <!-- Rain falls behind the window's frame, curtains and sill, so it only shows through the glass. It stops with reduced motion. -->
-  <div class="window" aria-hidden="true" style={box(ROOM.window.x, ROOM.window.y, ROOM.window.w, ROOM.window.h)}>
-    {#each rain as r}<i class="rain" style:left="{r.u * 100}%" style:--d="{r.d}s" style:animation-delay="{r.delay}s"></i>{/each}
+  <span class="sr-mascot" role="img" aria-label="{app.selfName || 'This device'}, {mood}" data-testid="mascot" data-state={mood}></span>
+
+  <div class="room-select-bar">
+    {#if selecting && selectedIds.length > 0 && !assignMode}
+      <span class="sel-pill" data-testid="stage-selected-count">{t('stage.selectedCount', { n: selectedIds.length })}</span>
+    {/if}
+    <button class="select-btn" class:active={assignMode} aria-pressed={assignMode} onclick={toggleAssignMode} data-testid="room-assign-toggle">
+      {assignMode ? 'Done' : 'Room Items'}
+    </button>
+    {#if sendableCount >= 2 && !assignMode}
+      <button class="select-btn" class:active={selecting} aria-pressed={selecting} onclick={toggleSelectMode} data-testid="stage-select-toggle">
+        {selecting ? t('stage.done') : t('stage.select')}
+      </button>
+    {/if}
   </div>
-  <img class="art" alt="" src={roomImage(`front-${who}`)} style={box(ROOM.front.x, ROOM.front.y, ROOM.front.w, ROOM.front.h)} />
 
-  <!-- Devices stand on furniture behind the person, so they're drawn first. -->
-  {#each byDepth as spot, i (spot.device.id)}
-    <img class="art device" alt="" src={roomImage(deviceArt(spot))} in:springIn={{ preset: 'bouncy', scale: 0.8, y: 0, delay: delayFor(i) }} style={box(spot.art.x, spot.art.y, spot.art.w, spot.art.h)} />
-  {/each}
-
-  <img class="art" alt="" src={roomImage(`${who}-under`)} style={box(P.x, P.y, P.w, P.h)} />
-  <div class="breath"><img class="art" alt="" src={roomImage(`${who}-torso`)} style={box(P.x, P.y, P.w, P.h)} /></div>
-  <div class="head-move" style:transform-origin="{sx(745)}px {sy(561)}px"><img class="art" alt="" src={roomImage(`${who}-head`)} style={box(P.x, P.y, P.w, P.h)} /></div>
-  <div class="breath"><img class="art" alt="" src={roomImage(`${who}-over`)} style={box(P.x, P.y, P.w, P.h)} /></div>
-  <img class="art" alt="" src={roomImage(`${who}-chair`)} style={box(P.x, P.y, P.w, P.h)} />
-
-  <img class="art bolt" class:on={!!moving || flash} alt="" src={roomImage('bolt-lit')} style={box(ROOM.bolt.x + ROOM.boltLit.x * boltU, ROOM.bolt.y + ROOM.boltLit.y * boltU, ROOM.boltLit.w * boltU, ROOM.boltLit.w * boltU)} />
-
-  <!-- What moves by itself. All of it stops with reduced motion. -->
-  {#each dust as m}
-    {@const [x, y] = dustAt(m.u, m.v)}
-    <i class="mote" aria-hidden="true" style:left="{sx(x)}px" style:top="{sy(y)}px" style:--d="{m.d}s" style:animation-delay="{m.delay}s"></i>
-  {/each}
-  {#each [0, 1, 2] as s}<i class="steam" aria-hidden="true" style:left="{sx(ROOM.steam.x + s * 6)}px" style:top="{sy(ROOM.steam.y - 30)}px" style:animation-delay="{-s * 1.2}s"></i>{/each}
-  {#each [0, 1, 2] as s}<i class="zee" aria-hidden="true" style:left="{sx(ROOM.z.x)}px" style:top="{sy(ROOM.z.y)}px" style:animation-delay="{-s * 1.3}s">z</i>{/each}
-  {#if thread}
-    <svg class="thread" aria-hidden="true" width={width} height={height}><path d={thread} class="glow" /><path d={thread} /></svg>
+  {#if assignMode}
+    <div class="assign-hint" role="status">Tap any room item to assign or clear a device</div>
   {/if}
 
-  {#each shown as spot (spot.device.id)}
-    {@const device = spot.device}
-    {@const tr = app.transferFor(device.id)}
-    {@const orb = Math.round(Math.max(52, (spot.box.y1 - spot.box.y0) * fit.k))}
-    <div class="slot" style:left="{sx((spot.box.x0 + spot.box.x1) / 2)}px" style:top="{sy((spot.box.y0 + spot.box.y1) / 2)}px">
-      <div
-        in:springIn={{ preset: 'bouncy', scale: 0.8, y: 0, opacity: 0.4 }}
-        out:quickOut={{ scale: 0.9, duration: 200 }}
-        onpointerenter={() => (hovered = device.id)}
-        onpointerleave={() => hovered === device.id && (hovered = null)}
-        role="presentation"
-      >
-        <DeviceOrb {device} size={orb} register ghost showName={false} target={app.drag?.nearId === device.id && app.drag?.snappedId !== device.id} snapped={app.drag?.snappedId === device.id} waiting={tr?.status === 'waiting'} progress={tr && tr.status !== 'waiting' ? percent(tr.doneBytes, tr.totalBytes) / 100 : null} onclick={() => onpick(device.id)} onmenu={() => (app.sheet = { kind: 'device', deviceId: device.id })} />
-      </div>
-    </div>
-  {/each}
-
-  <!-- Names last, so no device ever covers one. -->
-  {#each tags as tag (tag.id)}
-    {@const spot = shown.find((q) => q.device.id === tag.id)!}
-    {@const tr = app.transferFor(tag.id)}
-    <span class="tag" aria-hidden="true" data-testid="tag-{tag.id}" style:left="{tag.x}px" style:top="{tag.y}px" style:width="{ROOM.tag.w}px">
-      <span class:off={!spot.device.reachable && !spot.device.wakeable}>{spot.device.name}{tr && tr.status !== 'waiting' ? ` ${percent(tr.doneBytes, tr.totalBytes)}%` : ''}</span>
-    </span>
+  {#each placements as { device: d, anchor } (anchor.id)}
+    {@const usable = !!d && (d.reachable || d.wakeable)}
+    {@const isSelected = !assignMode && selecting && !!d && selectedSet.has(d.id)}
+    {@const isSnapped = !!d && app.drag?.snappedId === d.id}
+    {@const isDrop = isSnapped || (!!d && app.drag?.nearId === d.id)}
+    {@const isWaiting = !!d && app.activeTransfers.some((tr) => tr.deviceId === d.id && tr.status === 'waiting')}
+    {@const state = isSnapped ? 'snapped' : isWaiting ? 'waiting' : !usable ? 'offline' : 'idle'}
+    {@const pillActive = isSelected || isDrop || (assignMode && !!d)}
+    {@const cx = Math.min(92, Math.max(8, anchor.l + anchor.w / 2))}
+    {@const cy = Math.min(84, Math.max(14, anchor.t + anchor.h / 2))}
+    <button
+      use:registerOrb={usable && d ? d.id : null}
+      class="room-item"
+      class:tag-top={anchor.tagTop}
+      class:offline={!assignMode && !usable}
+      class:selected={pillActive}
+      class:assign-empty={assignMode && !d}
+      style:left="{cx}%"
+      style:top="{cy}%"
+      data-testid={d ? `orb-${d.id}` : `room-item-${anchor.id}`}
+      data-state={d ? state : undefined}
+      data-trusted={d?.trusted ? 'true' : undefined}
+      aria-disabled={!assignMode && !usable}
+      aria-label={d ? `${d.name}, ${anchor.label}` : `Assign device to ${anchor.label}`}
+      aria-pressed={selecting && !assignMode ? isSelected : undefined}
+      title={d ? `${d.name} · ${anchor.label}` : `Assign ${anchor.label}`}
+      onclick={() => (assignMode ? handleAnchorAssign(anchor, d) : d && handleDeviceClick(d))}
+      oncontextmenu={(e) => d && handleContext(e, d)}
+    >
+      <span class="anchor-cue" aria-hidden="true"><span class="anchor-dot"></span></span>
+      <span class="item-tag">
+        {#if selecting && !assignMode}
+          <span class="item-check" class:on={isSelected} aria-hidden="true">
+            {#if isSelected}<Icon name="check" size={10} weight="bold" />{/if}
+          </span>
+        {/if}
+        <Icon name={d ? kindIcon[d.kind] : 'sparkle'} size={13} />
+        <span class="item-name">
+          {#if assignMode && d}
+            {d.name} · {anchor.label}
+          {:else if assignMode}
+            + {anchor.label}
+          {:else if d}
+            {d.name}
+          {/if}
+        </span>
+      </span>
+    </button>
   {/each}
 </div>
 
@@ -184,222 +272,183 @@
     position: absolute;
     inset: 0;
     overflow: hidden;
-    background: #060a1e;
-    transition: transform var(--spring-smooth-duration) var(--spring-smooth);
-  }
-  /* Like a sheet on iOS: whatever opens over the room pushes it back a little. */
-  .room.recede {
-    transform: scale(0.955);
-  }
-  :global([data-reduced='true']) .room.recede {
-    transform: none;
-  }
-  .art {
-    position: absolute;
-    display: block;
-    max-width: none;
-    pointer-events: none;
+    background: #0a0c12;
     user-select: none;
-    -webkit-user-drag: none;
+    -webkit-user-select: none;
   }
-  .me {
+  .room.recede .room-art {
+    filter: brightness(0.55) blur(2px);
+    transform: scale(1.02);
+  }
+  .room-art {
     position: absolute;
-    width: 150px;
-    height: 200px;
-    translate: -50% -50%;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+    transition: filter 240ms ease, transform 320ms ease;
     pointer-events: none;
   }
-  .breath,
-  .head-move {
+  .room-vignette {
     position: absolute;
     inset: 0;
     pointer-events: none;
-    transition: transform 750ms cubic-bezier(0.3, 0.9, 0.3, 1.1);
+    background: linear-gradient(180deg, rgba(8, 10, 16, 0.48) 0%, rgba(8, 10, 16, 0) 20%, rgba(8, 10, 16, 0) 64%, rgba(8, 10, 16, 0.80) 100%);
   }
-  .breath {
-    animation: room-breath 4.2s ease-in-out infinite;
-  }
-  .head-move {
-    animation: room-nod 4.2s ease-in-out infinite;
-  }
-  .awake .breath {
-    animation: none;
-    transform: translateY(calc(-10px * var(--k)));
-  }
-  /* The head rises only 4 more than the shoulders and hood, and tilts up a little (as Android):
-     a bigger lift showed the boy's neck at nearly three times its length. */
-  .awake .head-move {
-    animation: none;
-    transform: translateY(calc(-14px * var(--k))) rotate(-3deg);
-  }
-  @keyframes room-breath {
-    50% {
-      transform: translateY(calc(-2px * var(--k)));
-    }
-  }
-  @keyframes room-nod {
-    50% {
-      transform: translateY(calc(-5px * var(--k)));
-    }
-  }
-  .bolt {
-    opacity: 0;
-    transition: opacity var(--duration-slow) var(--ease-standard);
-  }
-  .bolt.on {
-    opacity: 1;
-  }
-  .window {
+  .sr-mascot {
     position: absolute;
-    overflow: hidden;
-    pointer-events: none;
-  }
-  .rain {
-    position: absolute;
-    top: -20%;
     width: 1px;
-    height: 7%;
-    background: #8fb2f0;
-    opacity: 0.6;
-    rotate: 6deg;
-    animation: room-rain var(--d, 1s) linear infinite;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
   }
-  @keyframes room-rain {
-    to {
-      transform: translate(-30px, 1700%);
-    }
-  }
-  .mote {
+  .room-select-bar {
     position: absolute;
-    width: 2px;
-    height: 2px;
-    border-radius: 50%;
-    background: #ffe9ad;
-    opacity: 0;
-    pointer-events: none;
-    animation: room-dust var(--d, 8s) ease-in-out infinite;
-  }
-  @keyframes room-dust {
-    25% {
-      opacity: 0.9;
-    }
-    75% {
-      opacity: 0.7;
-    }
-    100% {
-      transform: translate(14px, -70px);
-      opacity: 0;
-    }
-  }
-  .steam {
-    position: absolute;
-    width: 2px;
-    height: calc(30px * var(--k));
-    border-radius: 2px;
-    background: #fff3d2;
-    opacity: 0;
-    pointer-events: none;
-    animation: room-steam 3.6s ease-out infinite;
-  }
-  @keyframes room-steam {
-    30% {
-      opacity: 0.45;
-    }
-    100% {
-      transform: translateY(calc(-30px * var(--k))) scaleX(1.6);
-      opacity: 0;
-    }
-  }
-  .zee {
-    position: absolute;
-    font: 700 calc(15px * var(--k)) / 1 var(--font-sans, system-ui);
-    font-style: normal;
-    color: #dbe7ff;
-    opacity: 0;
-    pointer-events: none;
-    animation: room-z 4s ease-out infinite;
-  }
-  .awake .zee {
-    display: none;
-  }
-  @keyframes room-z {
-    30% {
-      opacity: 1;
-    }
-    100% {
-      transform: translate(22px, -42px) scale(1.15);
-      opacity: 0;
-    }
-  }
-  .thread {
-    position: absolute;
-    inset: 0;
-    pointer-events: none;
-  }
-  .thread path {
-    fill: none;
-    stroke: #fff1a8;
-    stroke-width: 3;
-    stroke-linecap: round;
-    stroke-dasharray: 3 15;
-    animation: room-thread 0.7s linear infinite;
-  }
-  .thread .glow {
-    stroke: #ffd23f;
-    stroke-width: 8;
-    opacity: 0.3;
-  }
-  @keyframes room-thread {
-    to {
-      stroke-dashoffset: -18;
-    }
-  }
-  :global([data-reduced='true']) .room * {
-    animation: none !important;
-  }
-  :global([data-reduced='true']) .mote {
-    opacity: 0.6;
-  }
-  :global([data-reduced='true']) .rain,
-  :global([data-reduced='true']) .steam,
-  :global([data-reduced='true']) .zee {
-    display: none;
-  }
-  .tag {
-    position: absolute;
+    top: 72px;
+    right: 18px;
+    z-index: 12;
     display: flex;
-    justify-content: center;
+    align-items: center;
+    gap: 8px;
+  }
+  .assign-hint {
+    position: absolute;
+    top: 112px;
+    left: 50%;
+    transform: translateX(-50%);
+    z-index: 12;
+    padding: 6px 14px;
+    border-radius: 999px;
+    background: rgba(10, 13, 22, 0.90);
+    color: #ffd447;
+    font-size: 12px;
+    font-weight: 650;
+    white-space: nowrap;
     pointer-events: none;
   }
-  .tag > span {
-    max-width: 100%;
+  .sel-pill {
+    padding: 5px 12px;
+    border-radius: 999px;
+    background: rgba(12, 15, 24, 0.88);
+    color: #fff;
+    font-size: 12px;
+    font-weight: 650;
+  }
+  .select-btn {
+    border: 0;
+    padding: 6px 13px;
+    border-radius: 999px;
+    background: rgba(12, 15, 24, 0.86);
+    color: #fff;
+    font-size: 12px;
+    font-weight: 700;
+    cursor: pointer;
+    box-shadow: 0 6px 16px rgba(0, 0, 0, 0.30);
+    transition: background-color 150ms ease, color 150ms ease;
+  }
+  .select-btn.active {
+    background: #ffd447;
+    color: #151209;
+  }
+
+  /* Unified >= 48px clickable Lofi nodes: always-visible glowing anchor ring + attached pill in ONE target */
+  .room-item {
+    position: absolute;
+    z-index: 8;
+    transform: translate(-50%, -50%);
+    min-width: 56px;
+    min-height: 56px;
+    padding: 6px;
+    border: 0;
+    border-radius: 18px;
+    background: transparent;
+    display: inline-flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    cursor: pointer;
+    transition: transform 180ms cubic-bezier(0.22, 1, 0.36, 1), opacity 160ms ease;
+  }
+  .room-item.tag-top {
+    flex-direction: column-reverse;
+  }
+  .room-item.offline {
+    opacity: 0.48;
+    cursor: default;
+  }
+  .room-item:hover:not(.offline) {
+    transform: translate(-50%, -50%) scale(1.05);
+  }
+  .anchor-cue {
+    width: 22px;
+    height: 22px;
+    border-radius: 50%;
+    background: rgba(77, 160, 255, 0.24);
+    border: 1.5px solid rgba(77, 160, 255, 0.88);
+    box-shadow: 0 0 14px rgba(77, 160, 255, 0.45);
+    display: inline-grid;
+    place-items: center;
+    transition: background-color 160ms ease, border-color 160ms ease, box-shadow 160ms ease;
+  }
+  .anchor-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: #fff;
+  }
+  .room-item.selected .anchor-cue,
+  .room-item:hover:not(.offline) .anchor-cue {
+    background: rgba(255, 212, 71, 0.34);
+    border-color: #ffd447;
+    box-shadow: 0 0 18px rgba(255, 212, 71, 0.65);
+  }
+  .room-item.selected .anchor-dot {
+    background: #ffd447;
+  }
+  .room-item.assign-empty .anchor-cue {
+    background: rgba(124, 192, 255, 0.28);
+    border-color: rgba(124, 192, 255, 0.85);
+  }
+  .item-tag {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 4px 10px 4px 8px;
+    border-radius: 999px;
+    background: rgba(10, 13, 22, 0.90);
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    color: #fff;
+    font-size: 12px;
+    font-weight: 700;
+    white-space: nowrap;
+    box-shadow: 0 4px 14px rgba(0, 0, 0, 0.5);
+    transition: background-color 160ms ease, color 160ms ease, border-color 160ms ease;
+  }
+  .room-item:hover:not(.offline) .item-tag,
+  .room-item.selected .item-tag {
+    background: #ffd447;
+    border-color: #ffd447;
+    color: #151209;
+  }
+  .item-name {
+    max-width: 190px;
     overflow: hidden;
     text-overflow: ellipsis;
-    white-space: nowrap;
-    padding: 3px var(--space-2);
-    border-radius: var(--radius-full);
-    background: #10132a;
-    color: #f2f5ff;
-    box-shadow: inset 0 0 0 0.7px #6e7ba3;
-    font-size: var(--type-caption-size);
-    line-height: var(--type-caption-line);
-    font-weight: 600;
   }
-  .tag > span.off {
-    color: #aab2c7;
+  .item-check {
+    width: 14px;
+    height: 14px;
+    border-radius: 50%;
+    border: 1.5px solid rgba(255, 255, 255, 0.55);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
   }
-  /* A zero-size point in the middle of the device. Only its button takes space. */
-  .slot {
-    position: absolute;
-    width: 0;
-    height: 0;
-    pointer-events: none;
-  }
-  .slot > :global(div) {
-    position: absolute;
-    left: 0;
-    top: 0;
-    translate: -50% -50%;
-    pointer-events: auto;
+  .item-check.on {
+    background: #151209;
+    border-color: #151209;
+    color: #ffd447;
   }
 </style>

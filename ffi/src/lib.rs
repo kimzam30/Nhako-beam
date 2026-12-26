@@ -706,7 +706,7 @@ fn init_logging(config_dir: &Path) {
     static ONCE: Once = Once::new();
     ONCE.call_once(|| {
         use tracing_subscriber::{EnvFilter, fmt, prelude::*};
-        let filter = EnvFilter::new("info,iroh=warn,iroh_relay=warn,netwatch=warn,portmapper=warn");
+        let filter = EnvFilter::new("info,iroh=warn,iroh_relay=warn,netwatch=warn,portmapper=warn,swarm_discovery=error");
         let file = nhako_core::logfile::install(config_dir);
         let to_file = fmt::layer().with_ansi(false).with_writer(move || file.writer());
         #[cfg(target_os = "android")]
@@ -717,5 +717,30 @@ fn init_logging(config_dir: &Path) {
             .try_init();
         #[cfg(not(target_os = "android"))]
         let _ = tracing_subscriber::registry().with(filter).with(fmt::layer()).with(to_file).try_init();
+    });
+}
+
+/// Initializes `ndk_context` with the Android `JavaVM` and `Application` context so `n0-dns-resolver`
+/// and `netdev` can read Android's active network DNS servers and interfaces on Wi-Fi / cellular switches.
+#[cfg(target_os = "android")]
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_io_github_kimzam30_nhakobeam_engine_AndroidJni_initContext(
+    env: jni::JNIEnv<'_>,
+    _class: jni::objects::JClass<'_>,
+    context: jni::objects::JObject<'_>,
+) {
+    use std::ffi::c_void;
+    use std::sync::Once;
+    static INIT: Once = Once::new();
+    INIT.call_once(|| {
+        if let (Ok(vm), Ok(global_ctx)) = (env.get_java_vm(), env.new_global_ref(context)) {
+            let vm_ptr = vm.get_java_vm_pointer() as *mut c_void;
+            let ctx_ptr = global_ctx.as_raw() as *mut c_void;
+            // ndk_context requires the global reference to stay valid for the process lifetime.
+            std::mem::forget(global_ctx);
+            unsafe {
+                ndk_context::initialize_android_context(vm_ptr, ctx_ptr);
+            }
+        }
     });
 }

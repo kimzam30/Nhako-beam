@@ -1,21 +1,26 @@
 package io.github.kimzam30.nhakobeam.ui.components
 
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.spring
-import androidx.compose.foundation.Canvas
+import android.graphics.BitmapFactory
+import android.util.Base64
+import android.view.HapticFeedbackConstants
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -24,35 +29,31 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.boundsInRoot
-import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -63,549 +64,850 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.zIndex
 import io.github.kimzam30.nhakobeam.R
 import io.github.kimzam30.nhakobeam.design.NhakoHaptic
 import io.github.kimzam30.nhakobeam.design.NhakoSpace
 import io.github.kimzam30.nhakobeam.design.NhakoType
 import io.github.kimzam30.nhakobeam.model.Device
 import io.github.kimzam30.nhakobeam.model.DeviceKind
-import io.github.kimzam30.nhakobeam.model.Route
+import io.github.kimzam30.nhakobeam.model.FileItem
+import io.github.kimzam30.nhakobeam.state.ActivityItem
 import io.github.kimzam30.nhakobeam.state.AppState
 import io.github.kimzam30.nhakobeam.state.MAX_DEVICES
+import io.github.kimzam30.nhakobeam.state.Screen
 import io.github.kimzam30.nhakobeam.state.Sheet
 import io.github.kimzam30.nhakobeam.state.ToastTone
 import io.github.kimzam30.nhakobeam.ui.Copy.t
+import io.github.kimzam30.nhakobeam.ui.formatBytes
+import io.github.kimzam30.nhakobeam.ui.isLink
+import io.github.kimzam30.nhakobeam.ui.textPreview
 import io.github.kimzam30.nhakobeam.ui.theme.IconWeight
 import io.github.kimzam30.nhakobeam.ui.theme.Nhako
 import io.github.kimzam30.nhakobeam.ui.theme.PhIcon
 import io.github.kimzam30.nhakobeam.ui.theme.style
-import kotlin.math.abs
-import kotlin.math.cos
-import kotlin.math.hypot
-import kotlin.math.sin
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
 
-private data class BubbleMetrics(
-    val orb: Dp,
-    val itemWidth: Dp,
-    val icon: Dp,
-    val hGap: Dp,
-    val vGap: Dp,
-)
-
-private fun adaptiveMetrics(count: Int, isCover: Boolean, isCompact: Boolean): BubbleMetrics {
-    if (isCover) {
-        return when {
-            count <= 2 -> BubbleMetrics(72.dp, 94.dp, 28.dp, 16.dp, 14.dp)
-            count <= 4 -> BubbleMetrics(60.dp, 80.dp, 24.dp, 12.dp, 12.dp)
-            else -> BubbleMetrics(52.dp, 70.dp, 20.dp, 10.dp, 10.dp)
-        }
-    }
-    return when {
-        count <= 2 -> if (isCompact) {
-            BubbleMetrics(110.dp, 136.dp, 40.dp, 24.dp, 28.dp)
-        } else {
-            BubbleMetrics(122.dp, 152.dp, 44.dp, 36.dp, 32.dp)
-        }
-        count <= 4 -> if (isCompact) {
-            BubbleMetrics(90.dp, 114.dp, 33.dp, 20.dp, 24.dp)
-        } else {
-            BubbleMetrics(104.dp, 132.dp, 38.dp, 28.dp, 28.dp)
-        }
-        count <= 7 -> if (isCompact) {
-            BubbleMetrics(74.dp, 96.dp, 27.dp, 14.dp, 18.dp)
-        } else {
-            BubbleMetrics(86.dp, 112.dp, 31.dp, 22.dp, 22.dp)
-        }
-        else -> if (isCompact) {
-            BubbleMetrics(62.dp, 82.dp, 23.dp, 10.dp, 14.dp)
-        } else {
-            BubbleMetrics(74.dp, 96.dp, 27.dp, 16.dp, 18.dp)
-        }
-    }
-}
+private val BeamBlueTop = Color(0xFF429BFF)
+private val BeamBlueBot = Color(0xFF1A6FE0)
+private val NearbyTop = Color(0xFF22C997)
+private val NearbyBot = Color(0xFF059669)
+private val BeamGold = Color(0xFFFFD447)
 
 /**
- * Apple Liquid Glass adaptive-bubble Home stage:
- * quiet atmospheric liquid-light backdrop, directional-rim frosted glass medallions,
- * adaptive density sizing, subtle organic droplet jiggle, and hold-and-drag rearrange.
+ * Approved Tab 1 Compact UI: two-zone Blip-grade layout.
+ * Upper zone: "Send directly" + "Select" pill + horizontal 56dp device rail + "Use code" + ghost slots.
+ * Lower zone: "Transfers" feed with inline multi-send pill, swipeable Temporary Staging tray + Lightbox,
+ * active transfers, or bare floating Beam mascot empty state.
  */
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun SimpleStage(
     app: AppState,
+    transfers: List<ActivityItem>,
     selecting: Boolean,
     onSelectingChange: (Boolean) -> Unit,
     selectedIds: Set<String>,
     onSelectedIdsChange: (Set<String>) -> Unit,
     onPick: (String) -> Unit,
+    onSendSelected: () -> Unit,
+    onAddFiles: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val c = Nhako.colors
-    val isDark = c.canvas.luminance() < 0.3f
-    val reduced = Nhako.reducedMotion
-    val still = Nhako.still
     val view = LocalView.current
+    var previewFile by remember { mutableStateOf<FileItem?>(null) }
 
-    val liveDevices = app.radarDevices
-    val savedOrder = app.prefs.bubbleOrder
-    // Reconcile user's custom order with live devices so every active device is always visible once.
-    val orderedDevices = remember(liveDevices, savedOrder) {
-        if (savedOrder.isEmpty()) liveDevices
+    val live = app.radarDevices
+    val order = app.prefs.bubbleOrder
+    val orderedDevices = remember(live, order) {
+        if (order.isEmpty()) live
         else {
-            val byId = liveDevices.associateBy { it.id }
-            val out = ArrayList<Device>(liveDevices.size)
-            val seen = HashSet<String>(liveDevices.size)
-            for (id in savedOrder) {
+            val byId = live.associateBy { it.id }
+            val out = ArrayList<Device>(live.size)
+            val seen = HashSet<String>(live.size)
+            for (id in order) {
                 val d = byId[id]
                 if (d != null && seen.add(id)) out.add(d)
             }
-            for (d in liveDevices) {
-                if (seen.add(d.id)) out.add(d)
-            }
+            for (d in live) if (seen.add(d.id)) out.add(d)
             out
         }
     }
-    val sendableCount = remember(orderedDevices) { orderedDevices.count { it.reachable || it.wakeable } }
 
-    // Prune selected IDs that went offline or disappeared.
-    LaunchedEffect(liveDevices, selectedIds) {
+    val sendableCount = orderedDevices.count { it.reachable || it.wakeable }
+
+    LaunchedEffect(orderedDevices) {
         if (selectedIds.isNotEmpty()) {
-            val valid = selectedIds.filterTo(LinkedHashSet()) { id ->
+            val valid = selectedIds.filter { id ->
                 val d = app.device(id)
                 d != null && (d.reachable || d.wakeable)
-            }
+            }.toSet()
             if (valid.size != selectedIds.size) onSelectedIdsChange(valid)
         }
-    }
-
-    // Exit select mode if fewer than 2 sendable devices remain.
-    LaunchedEffect(selecting, sendableCount) {
         if (selecting && sendableCount < 2) {
             onSelectingChange(false)
-            onSelectedIdsChange(emptySet())
+            if (selectedIds.isNotEmpty()) onSelectedIdsChange(emptySet())
         }
     }
 
-    // Single lightweight clock for the atmospheric liquid-light backdrop & subtle droplet breathing.
-    // Pauses completely when reducedMotion or app.still is active (0% CPU when idle).
-    var clock by remember { mutableFloatStateOf(0f) }
-    LaunchedEffect(reduced, still) {
-        if (reduced || still) return@LaunchedEffect
-        while (true) {
-            delay(48L)
-            clock += 0.048f
-        }
-    }
+    BoxWithConstraints(modifier.fillMaxSize()) {
+        val isWide = maxWidth >= 600.dp
+        val isDark = Nhako.dark
+        val railBg = if (isDark) c.canvas else c.surface
+        val hPad = if (isWide) 24.dp else 18.dp
+        val circleSize = if (isWide) 64.dp else 58.dp
+        val itemWidth = if (isWide) 84.dp else 76.dp
+        val railGap = if (isWide) 18.dp else 14.dp
+        val totalSlots = ((maxWidth.value - hPad.value * 2) / (itemWidth.value + railGap.value)).toInt().coerceAtLeast(4)
+        val ghostCount = (totalSlots - orderedDevices.size - 1).coerceAtLeast(if (isWide) 2 else 1)
 
-    // Live bounds of every visible bubble in root coordinates for accurate drag-to-rearrange.
-    val bubbleBounds = remember { mutableMapOf<String, Rect>() }
-    LaunchedEffect(orderedDevices) {
-        val visibleIds = orderedDevices.map { it.id }.toSet()
-        bubbleBounds.keys.retainAll(visibleIds)
-    }
-    var draggingId by remember { mutableStateOf<String?>(null) }
-    val jiggleSignals = remember { mutableStateMapOf<String, Int>() }
+        Column(Modifier.fillMaxSize()) {
+            // UPPER ZONE: Pure OLED #000000 Device Rail (Blip proportions + locked-width Select button)
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .background(railBg)
+                    .padding(top = if (isWide) 10.dp else 6.dp, bottom = if (isWide) 20.dp else 16.dp),
+            ) {
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = hPad)
+                        .padding(bottom = if (isWide) 14.dp else 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    BasicText(
+                        "Send directly",
+                        style = NhakoType.callout.style(c.accentText).copy(
+                            fontSize = if (isWide) 15.5.sp else 14.sp,
+                            fontWeight = FontWeight.SemiBold,
+                        ),
+                    )
+                    if (sendableCount >= 2) {
+                        Box(
+                            Modifier
+                                .width(74.dp)
+                                .height(30.dp)
+                                .clip(RoundedCornerShape(999.dp))
+                                .background(if (selecting) c.accent else c.accent.copy(alpha = 0.16f))
+                                .clickable {
+                                    view.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK)
+                                    val next = !selecting
+                                    onSelectingChange(next)
+                                    if (!next) onSelectedIdsChange(emptySet())
+                                },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            BasicText(
+                                if (selecting) "Done" else "Select",
+                                style = NhakoType.caption.style(if (selecting) Color.White else c.accentText).copy(
+                                    fontSize = 12.5.sp,
+                                    fontWeight = FontWeight.Bold,
+                                ),
+                            )
+                        }
+                    }
+                }
 
-    fun triggerJiggle(id: String) {
-        jiggleSignals[id] = (jiggleSignals[id] ?: 0) + 1
-    }
+                LazyRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    contentPadding = PaddingValues(horizontal = hPad),
+                    horizontalArrangement = Arrangement.spacedBy(railGap),
+                ) {
+                    items(orderedDevices, key = { it.id }) { d ->
+                        val isSelected = d.id in selectedIds
+                        val canSend = d.reachable || d.wakeable
+                        RailDeviceItem(
+                            device = d,
+                            selected = isSelected,
+                            canSend = canSend,
+                            circleSize = circleSize,
+                            itemWidth = itemWidth,
+                            onTap = {
+                                if (!canSend) return@RailDeviceItem
+                                view.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK)
+                                if (selecting) {
+                                    if (isSelected) {
+                                        onSelectedIdsChange(selectedIds - d.id)
+                                    } else if (selectedIds.size >= MAX_DEVICES) {
+                                        app.toast(t("send.many.max", "count" to MAX_DEVICES), ToastTone.Warning)
+                                    } else {
+                                        onSelectedIdsChange(selectedIds + d.id)
+                                    }
+                                } else {
+                                    onPick(d.id)
+                                }
+                            },
+                            onLongPress = {
+                                view.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK)
+                                app.sheet = Sheet.DeviceSheet(d.id)
+                            },
+                        )
+                    }
 
-    fun toggleSelectMode() {
-        val next = !selecting
-        onSelectingChange(next)
-        if (!next) onSelectedIdsChange(emptySet())
-    }
+                    // "Use code" action circle
+                    item(key = "use_code") {
+                        Column(
+                            Modifier
+                                .width(itemWidth)
+                                .clickable {
+                                    view.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK)
+                                    app.sheet = Sheet.ShowCode
+                                },
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(7.dp),
+                        ) {
+                            Box(
+                                Modifier
+                                    .size(circleSize + 6.dp),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Box(
+                                    Modifier
+                                        .size(circleSize)
+                                        .clip(CircleShape)
+                                        .background(c.surfaceSunken),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    PhIcon("qr-code", size = if (isWide) 26.dp else 24.dp, tint = c.accent, weight = IconWeight.Bold)
+                                }
+                            }
+                            BasicText(
+                                "Use code",
+                                style = NhakoType.caption.style(c.textPrimary).copy(
+                                    fontSize = if (isWide) 13.sp else 12.sp,
+                                    fontWeight = FontWeight.Medium,
+                                ),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
 
-    fun onOrbTap(d: Device) {
-        if (!d.reachable && !d.wakeable) return
-        triggerJiggle(d.id)
-        if (selecting) {
-            if (d.id in selectedIds) {
-                onSelectedIdsChange(selectedIds - d.id)
-            } else if (selectedIds.size >= MAX_DEVICES) {
-                app.toast(t("send.many.max", "count" to MAX_DEVICES), ToastTone.Warning)
-            } else {
-                onSelectedIdsChange(selectedIds + d.id)
+                    // Subtle ghost slots filling the rail rhythm cleanly like Blip
+                    items(ghostCount, key = { "ghost_$it" }) {
+                        Box(
+                            Modifier.size(circleSize + 6.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Box(
+                                Modifier
+                                    .size(circleSize)
+                                    .clip(CircleShape)
+                                    .background(c.fill.copy(alpha = 0.36f)),
+                            )
+                        }
+                    }
+                }
             }
-        } else {
-            onPick(d.id)
-        }
-    }
 
-    fun swapOrder(dragId: String, targetId: String) {
-        val current = orderedDevices.map { it.id }.toMutableList()
-        val from = current.indexOf(dragId)
-        val to = current.indexOf(targetId)
-        if (from < 0 || to < 0 || from == to) return
-        current.removeAt(from)
-        current.add(to, dragId)
-        app.prefs.bubbleOrder = current
-        triggerJiggle(targetId)
-        NhakoHaptic.MagnetSnap.perform(view)
-    }
+            // Hairline separator blending OLED upper rail and feed seamlessly
+            Box(Modifier.fillMaxWidth().height(1.dp).background(c.separator))
 
-    BoxWithConstraints(
-        modifier
-            .fillMaxSize()
-            .background(c.canvas)
-            .testTag("radar"),
-    ) {
-        val isCover = maxHeight < 420.dp
-        val isCompact = maxWidth < 600.dp
-        val metrics = adaptiveMetrics(orderedDevices.size, isCover, isCompact)
-
-        // Quiet atmospheric liquid-light backdrop (no wireframe rings, no neon glow; zero list/Triple churn per frame).
-        val lobeColor0 = remember(isDark) { if (isDark) Color(0xFF1E6EEB).copy(alpha = 0.14f) else Color(0xFF0A84FF).copy(alpha = 0.085f) }
-        val lobeColor1 = remember(isDark) { if (isDark) Color(0xFF4860C4).copy(alpha = 0.11f) else Color(0xFF7891FF).copy(alpha = 0.075f) }
-        val lobeColor2 = remember(isDark) { if (isDark) Color(0xFF2A98D2).copy(alpha = 0.08f) else Color(0xFF5AC8FA).copy(alpha = 0.065f) }
-        val stop0 = remember(lobeColor0) { listOf(lobeColor0, Color.Transparent) }
-        val stop1 = remember(lobeColor1) { listOf(lobeColor1, Color.Transparent) }
-        val stop2 = remember(lobeColor2) { listOf(lobeColor2, Color.Transparent) }
-        Canvas(Modifier.fillMaxSize()) {
-            val t = clock * 0.28f
-            val dim = maxOf(size.width, size.height)
-            val c0 = Offset(size.width * (0.27f + 0.14f * sin(t)), size.height * (0.33f + 0.10f * cos(t * 0.8f)))
-            val r0 = dim * 0.63f
-            drawCircle(Brush.radialGradient(stop0, c0, r0), r0, c0)
-
-            val c1 = Offset(size.width * (0.75f + 0.13f * sin(-t * 0.72f + 2.1f)), size.height * (0.57f + 0.12f * cos(t * 1.08f + 1.7f)))
-            val r1 = dim * 0.58f
-            drawCircle(Brush.radialGradient(stop1, c1, r1), r1, c1)
-
-            val c2 = Offset(size.width * (0.47f + 0.15f * sin(t * 0.58f + 4.2f)), size.height * (0.69f + 0.09f * cos(-t * 0.88f + 3.4f)))
-            val r2 = dim * 0.51f
-            drawCircle(Brush.radialGradient(stop2, c2, r2), r2, c2)
-        }
-
-        if (orderedDevices.isEmpty()) {
-            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Image(
-                    painter = painterResource(R.drawable.splash_bolt),
-                    contentDescription = null,
-                    modifier = Modifier.size(if (isCover) 44.dp else 56.dp).alpha(0.92f),
-                )
-            }
-        } else {
-            val topPad = if (isCover) 74.dp else 108.dp
-            val bottomPad = if (isCover) 132.dp else 184.dp
+            // LOWER ZONE: Deep OLED Obsidian Feed (CLS = 0: multi-send floats as overlay, never shifts feed!)
+            Box(
+                Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .background(c.canvas),
+            ) {
             Column(
                 Modifier
                     .fillMaxSize()
                     .verticalScroll(rememberScrollState())
-                    .padding(top = topPad, bottom = bottomPad, start = NhakoSpace.s5, end = NhakoSpace.s5),
-                horizontalAlignment = Alignment.CenterHorizontally,
+                    .padding(start = hPad, end = hPad, top = if (isWide) 22.dp else 16.dp, bottom = 158.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
-                // Clean Apple-style top stage bar: subtle selection count + system-blue Select action
-                Row(
-                    Modifier
-                        .widthIn(max = 680.dp)
-                        .fillMaxWidth()
-                        .padding(horizontal = NhakoSpace.s1, vertical = NhakoSpace.s1),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(NhakoSpace.s2)) {
-                        if (selecting && selectedIds.isNotEmpty()) {
-                            Box(
-                                Modifier
-                                    .clip(CircleShape)
-                                    .background(c.accent.copy(alpha = 0.15f))
-                                    .padding(horizontal = 10.dp, vertical = 3.dp),
-                            ) {
-                                BasicText(
-                                    t("stage.selectedCount", "n" to selectedIds.size),
-                                    style = NhakoType.caption.style(c.accentText).copy(fontWeight = FontWeight.SemiBold),
-                                )
+                // Temporary Staging Tray with Swipeable File Preview Cards
+                if (app.hasStaged) {
+                    StagingPreviewTray(
+                        app = app,
+                        onPreview = { previewFile = it },
+                        onRemove = { app.removeStaged(it.id) },
+                        onClear = { app.clearStaged() },
+                        onAdd = onAddFiles,
+                    )
+                }
+
+                // Active Beams / Transfers Feed
+                if (transfers.isNotEmpty()) {
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        BasicText(
+                            "ACTIVE BEAMS",
+                            style = NhakoType.caption.style(c.textTertiary).copy(
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.Bold,
+                                letterSpacing = 0.6.sp,
+                            ),
+                        )
+                        BasicText(
+                            t("history.title"),
+                            modifier = Modifier.clickable { app.navigate(Screen.History) },
+                            style = NhakoType.caption.style(c.accent).copy(
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                            ),
+                        )
+                    }
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        for (item in transfers) {
+                            androidx.compose.runtime.key(item.key) {
+                                when (item) {
+                                    is ActivityItem.One -> TransferCard(
+                                        app = app,
+                                        tr = item.transfer,
+                                        onDetails = { app.sheet = Sheet.TransferDetails(item.transfer.id) },
+                                    )
+                                    is ActivityItem.Group -> GroupCard(app, item.id, item.transfers)
+                                }
                             }
                         }
                     }
-                    if (sendableCount >= 2) {
+                } else if (!app.hasStaged) {
+                    // Empty State: Blip-proportioned "Transfers" title + vertically balanced bare floating Beam Mascot
+                    BasicText(
+                        "Transfers",
+                        style = NhakoType.callout.style(c.textSecondary).copy(
+                            fontSize = if (isWide) 15.5.sp else 14.sp,
+                            fontWeight = FontWeight.SemiBold,
+                        ),
+                    )
+                    Spacer(Modifier.height(if (isWide) 52.dp else 30.dp))
+                    val floatY = if (Nhako.reducedMotion) 0f else {
+                        val infinite = rememberInfiniteTransition(label = "mascotFloat")
+                        infinite.animateFloat(
+                            initialValue = 0f,
+                            targetValue = -8f,
+                            animationSpec = infiniteRepeatable(tween(2200), RepeatMode.Reverse),
+                            label = "mascotY",
+                        ).value
+                    }
+                    Column(
+                        Modifier.fillMaxWidth(),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
                         Box(
                             Modifier
-                                .testTag("stage-select-toggle")
-                                .clip(CircleShape)
-                                .clickable(role = Role.Button, onClick = ::toggleSelectMode)
-                                .padding(horizontal = 10.dp, vertical = 5.dp),
+                                .size(if (isWide) 168.dp else 182.dp)
+                                .graphicsLayer { translationY = floatY }
+                                .background(
+                                    androidx.compose.ui.graphics.Brush.radialGradient(
+                                        colors = listOf(
+                                            Color(0x42FFD447),
+                                            Color(0x18FFD447),
+                                            Color.Transparent,
+                                        ),
+                                    ),
+                                    CircleShape,
+                                ),
+                            contentAlignment = Alignment.Center,
                         ) {
-                            BasicText(
-                                if (selecting) t("stage.done") else t("stage.select"),
-                                style = NhakoType.callout.style(c.accentText).copy(fontWeight = FontWeight.SemiBold),
+                            Image(
+                                painter = painterResource(R.drawable.beam_mascot),
+                                contentDescription = "Beam",
+                                contentScale = ContentScale.Fit,
+                                modifier = Modifier
+                                    .width(if (isWide) 92.dp else 102.dp)
+                                    .height(if (isWide) 116.dp else 128.dp),
                             )
                         }
-                    }
-                }
-
-                Spacer(Modifier.height(if (isCover) NhakoSpace.s2 else NhakoSpace.s4))
-
-                FlowRow(
-                    Modifier.widthIn(max = 680.dp).fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(metrics.hGap, Alignment.CenterHorizontally),
-                    verticalArrangement = Arrangement.spacedBy(metrics.vGap),
-                ) {
-                    orderedDevices.forEachIndexed { idx, d ->
-                        androidx.compose.runtime.key(d.id) {
-                            LiquidGlassDeviceBubble(
-                                device = d,
-                                index = idx,
-                                metrics = metrics,
-                                isDark = isDark,
-                                clockProvider = { clock },
-                                reduced = reduced || still,
-                                selecting = selecting,
-                                selected = selecting && d.id in selectedIds,
-                                isDragging = draggingId == d.id,
-                                jiggleSignal = jiggleSignals[d.id] ?: 0,
-                                bubbleBounds = bubbleBounds,
-                                onTap = { onOrbTap(d) },
-                                onOpenSheet = { app.sheet = Sheet.DeviceSheet(d.id) },
-                                onDragStart = {
-                                    draggingId = d.id
-                                    triggerJiggle(d.id)
-                                    NhakoHaptic.DragStart.perform(view)
-                                },
-                                onSwapWith = { targetId -> swapOrder(d.id, targetId) },
-                                onDragEnd = {
-                                    draggingId = null
-                                    triggerJiggle(d.id)
-                                },
-                            )
-                        }
+                        Spacer(Modifier.height(2.dp))
+                        BasicText(
+                            "Ready to receive",
+                            style = NhakoType.headline.style(c.textPrimary).copy(
+                                fontSize = if (isWide) 18.sp else 16.5.sp,
+                                fontWeight = FontWeight.Bold,
+                            ),
+                        )
+                        BasicText(
+                            "Tap a device above or drop files.",
+                            style = NhakoType.footnote.style(c.textSecondary).copy(
+                                fontSize = if (isWide) 13.5.sp else 12.5.sp,
+                                textAlign = TextAlign.Center,
+                            ),
+                        )
                     }
                 }
             }
+
+            // Floating Multi-Send Overlay (CLS = 0: zero vertical layout shift on Transfers / Mascot!)
+            androidx.compose.animation.AnimatedVisibility(
+                visible = selecting && selectedIds.isNotEmpty(),
+                enter = fadeIn(),
+                exit = fadeOut(),
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .fillMaxWidth()
+                    .padding(horizontal = hPad, vertical = 14.dp),
+            ) {
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .shadow(10.dp, RoundedCornerShape(999.dp))
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(c.surfaceRaised)
+                        .padding(start = 18.dp, end = 8.dp, top = 7.dp, bottom = 7.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    BasicText(
+                        "${selectedIds.size} selected",
+                        style = NhakoType.callout.style(c.textPrimary).copy(
+                            fontSize = 13.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                        ),
+                    )
+                    Box(
+                        Modifier
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(c.accent)
+                            .clickable {
+                                view.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK)
+                                onSendSelected()
+                            }
+                            .padding(horizontal = 18.dp, vertical = 7.dp),
+                    ) {
+                        BasicText(
+                            "Send",
+                            style = NhakoType.caption.style(Color.White).copy(
+                                fontSize = 12.5.sp,
+                                fontWeight = FontWeight.Bold,
+                            ),
+                        )
+                    }
+                }
+            }
+            }
+        }
+
+        // Tap-to-Preview Lightbox Overlay
+        val activePreview = previewFile
+        if (activePreview != null) {
+            StagingLightbox(
+                file = activePreview,
+                onClose = { previewFile = null },
+            )
         }
     }
 }
 
 @Composable
-private fun LiquidGlassDeviceBubble(
+private fun RailDeviceItem(
     device: Device,
-    index: Int,
-    metrics: BubbleMetrics,
-    isDark: Boolean,
-    clockProvider: () -> Float,
-    reduced: Boolean,
-    selecting: Boolean,
     selected: Boolean,
-    isDragging: Boolean,
-    jiggleSignal: Int,
-    bubbleBounds: MutableMap<String, Rect>,
+    canSend: Boolean,
+    circleSize: androidx.compose.ui.unit.Dp,
+    itemWidth: androidx.compose.ui.unit.Dp,
     onTap: () -> Unit,
-    onOpenSheet: () -> Unit,
-    onDragStart: () -> Unit,
-    onSwapWith: (String) -> Unit,
-    onDragEnd: () -> Unit,
+    onLongPress: () -> Unit,
 ) {
     val c = Nhako.colors
-    val usable = device.reachable || device.wakeable
-    val currentOnTap by rememberUpdatedState(onTap)
-    val currentOnOpenSheet by rememberUpdatedState(onOpenSheet)
-    val currentOnDragStart by rememberUpdatedState(onDragStart)
-    val currentOnSwapWith by rememberUpdatedState(onSwapWith)
-    val currentOnDragEnd by rememberUpdatedState(onDragEnd)
-    val status = if (!usable) t("home.orb.offline") else if (!device.reachable) t("home.orb.asleep") else t("devices.ready")
-    val routeText = when {
-        !usable -> t("home.orb.offline")
-        !device.reachable -> t("home.orb.asleep")
-        device.route == Route.Nearby -> t("transfer.route.nearby")
-        else -> t("stage.circle")
+    val circleBrush = if (device.trusted) {
+        Brush.linearGradient(listOf(BeamBlueTop, BeamBlueBot))
+    } else {
+        Brush.linearGradient(listOf(NearbyTop, NearbyBot))
     }
-    val iconName = when (device.kind) {
+    val icon = when (device.kind) {
         DeviceKind.Phone -> "device-mobile"
         DeviceKind.Tablet -> "device-tablet"
         DeviceKind.Desktop -> "desktop-tower"
         DeviceKind.Laptop -> "laptop"
     }
-    val dotColor = when {
-        device.reachable && device.route == Route.Nearby -> c.success
-        device.reachable -> c.accent
-        device.wakeable -> c.warning
-        else -> c.textDisabled
-    }
-
-    // Tactile elastic droplet squash-and-stretch jiggle on tap / grab / swap
-    val jiggleX = remember { Animatable(1f) }
-    val jiggleY = remember { Animatable(1f) }
-    LaunchedEffect(jiggleSignal) {
-        if (jiggleSignal <= 0 || reduced) return@LaunchedEffect
-        launch {
-            jiggleX.snapTo(1.09f)
-            jiggleX.animateTo(1f, spring(dampingRatio = Spring.DampingRatioLowBouncy, stiffness = Spring.StiffnessMedium))
-        }
-        launch {
-            jiggleY.snapTo(0.92f)
-            jiggleY.animateTo(1f, spring(dampingRatio = Spring.DampingRatioLowBouncy, stiffness = Spring.StiffnessMedium))
-        }
-    }
-
-    var dragOffsetX by remember { mutableFloatStateOf(0f) }
-    var dragOffsetY by remember { mutableFloatStateOf(0f) }
-    var totalDragDist by remember { mutableFloatStateOf(0f) }
-    var lastSwapMs by remember { mutableIntStateOf(0) }
-
-    val glassFill = when {
-        selected -> c.accent.copy(alpha = if (isDark) 0.22f else 0.14f)
-        isDark -> Color.White.copy(alpha = 0.075f)
-        else -> Color.White.copy(alpha = 0.84f)
-    }
-    val rimBrush = if (selected) {
-        Brush.linearGradient(listOf(c.accent, c.accent))
-    } else if (isDark) {
-        Brush.linearGradient(listOf(Color.White.copy(alpha = 0.30f), Color.White.copy(alpha = 0.05f)))
-    } else {
-        Brush.linearGradient(listOf(Color.White, Color.Black.copy(alpha = 0.09f)))
-    }
-    val topSheen = Brush.radialGradient(
-        colors = listOf(Color.White.copy(alpha = if (isDark) 0.16f else 0.72f), Color.Transparent),
-    )
+    val tagText = if (device.trusted) t("stage.circle") else t("transfer.route.nearby")
+    val tagColor = if (device.trusted) c.accent else c.textSecondary
+    val isWideCircle = circleSize >= 62.dp
 
     Column(
         Modifier
-            .width(metrics.itemWidth)
-            .zIndex(if (isDragging) 20f else 0f)
-            .onGloballyPositioned { coords ->
-                if (!isDragging) {
-                    bubbleBounds[device.id] = coords.boundsInRoot()
-                }
+            .width(itemWidth)
+            .alpha(if (canSend) 1f else 0.45f)
+            .testTag("rail-device-${device.id}")
+            .semantics(mergeDescendants = true) {
+                contentDescription = "${device.name}, $tagText"
+                this.selected = selected
             }
-            .graphicsLayer {
-                translationX = dragOffsetX
-                translationY = dragOffsetY
-                val dragScale = if (isDragging) 1.07f else 1f
-                // Read clock inside graphicsLayer so Compose skips recomposition on every tick.
-                val breatheX: Float
-                val breatheY: Float
-                if (reduced || !usable || isDragging) {
-                    breatheX = 1f
-                    breatheY = 1f
-                } else {
-                    val phase = clockProvider() * (0.85f + (index % 4) * 0.14f) + index * 1.35f
-                    breatheX = 1f + 0.012f * sin(phase)
-                    breatheY = 1f - 0.011f * sin(phase)
-                }
-                scaleX = breatheX * jiggleX.value * dragScale
-                scaleY = breatheY * jiggleY.value * dragScale
-            }
-            .alpha(if (usable) 1f else 0.40f)
-            .testTag("orb-${device.id}")
-            .semantics {
-                contentDescription = "${device.name}, $status"
-                if (selecting) this.selected = selected
-            }
-            .pointerInput(device.id, usable, selecting) {
+            .pointerInput(device.id, canSend, selected) {
                 detectTapGestures(
-                    onTap = { if (usable) currentOnTap() },
-                )
-            }
-            .pointerInput(device.id) {
-                detectDragGesturesAfterLongPress(
-                    onDragStart = {
-                        dragOffsetX = 0f
-                        dragOffsetY = 0f
-                        totalDragDist = 0f
-                        currentOnDragStart()
-                    },
-                    onDrag = { change, dragAmount ->
-                        change.consume()
-                        dragOffsetX += dragAmount.x
-                        dragOffsetY += dragAmount.y
-                        totalDragDist += hypot(dragAmount.x, dragAmount.y)
-
-                        val myRect = bubbleBounds[device.id] ?: return@detectDragGesturesAfterLongPress
-                        val pointerX = myRect.center.x + dragOffsetX
-                        val pointerY = myRect.center.y + dragOffsetY
-                        val nowMs = (System.currentTimeMillis() and 0x7FFFFFFF).toInt()
-                        if (abs(nowMs - lastSwapMs) < 190) return@detectDragGesturesAfterLongPress
-
-                        val hitRadius = myRect.width * 0.56f
-                        for ((otherId, rect) in bubbleBounds) {
-                            if (otherId == device.id) continue
-                            if (hypot(pointerX - rect.center.x, pointerY - rect.center.y) < hitRadius) {
-                                lastSwapMs = nowMs
-                                // Shift drag offset & update cached rects so continuous multi-swaps stay glued under the finger.
-                                dragOffsetX -= (rect.center.x - myRect.center.x)
-                                dragOffsetY -= (rect.center.y - myRect.center.y)
-                                bubbleBounds[device.id] = rect
-                                bubbleBounds[otherId] = myRect
-                                currentOnSwapWith(otherId)
-                                break
-                            }
-                        }
-                    },
-                    onDragEnd = {
-                        val wasTapHold = totalDragDist < 24f
-                        dragOffsetX = 0f
-                        dragOffsetY = 0f
-                        currentOnDragEnd()
-                        if (wasTapHold) currentOnOpenSheet()
-                    },
-                    onDragCancel = {
-                        dragOffsetX = 0f
-                        dragOffsetY = 0f
-                        currentOnDragEnd()
-                    },
+                    onTap = { onTap() },
+                    onLongPress = { onLongPress() },
                 )
             },
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(9.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        Box(Modifier.size(metrics.orb)) {
+        Box(Modifier.size(circleSize + 6.dp), contentAlignment = Alignment.Center) {
             Box(
                 Modifier
-                    .fillMaxSize()
-                    .shadow(
-                        elevation = if (isDragging) 18.dp else if (isDark) 10.dp else 6.dp,
-                        shape = CircleShape,
-                        ambientColor = Color.Black.copy(alpha = if (isDark) 0.65f else 0.14f),
-                        spotColor = Color.Black.copy(alpha = if (isDark) 0.65f else 0.14f),
+                    .size(circleSize)
+                    .then(
+                        if (selected) Modifier.border(2.5.dp, BeamGold, CircleShape).padding(3.dp)
+                        else Modifier,
                     )
                     .clip(CircleShape)
-                    .background(glassFill)
-                    .background(topSheen)
-                    .border(if (selected) 2.dp else 1.dp, rimBrush, CircleShape),
+                    .background(circleBrush),
                 contentAlignment = Alignment.Center,
             ) {
-                PhIcon(iconName, size = metrics.icon, tint = c.textPrimary)
+                PhIcon(icon, size = if (isWideCircle) 27.dp else 24.dp, tint = Color.White, weight = IconWeight.Bold)
             }
-
-            // Crisp Apple checkmark badge (only when selected)
             if (selected) {
                 Box(
                     Modifier
                         .align(Alignment.BottomEnd)
                         .size(22.dp)
                         .clip(CircleShape)
-                        .background(c.accent)
-                        .border(2.dp, c.canvas, CircleShape),
+                        .background(BeamGold)
+                        .border(2.dp, c.surface, CircleShape),
                     contentAlignment = Alignment.Center,
                 ) {
-                    PhIcon("check", size = 11.dp, tint = c.onAccent, weight = IconWeight.Bold)
+                    PhIcon("check", size = 12.dp, tint = Color(0xFF151209), weight = IconWeight.Bold)
+                }
+            }
+        }
+        BasicText(
+            device.name,
+            style = NhakoType.caption.style(c.textPrimary).copy(
+                fontSize = if (isWideCircle) 13.sp else 12.sp,
+                fontWeight = FontWeight.Medium,
+            ),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        BasicText(
+            tagText,
+            style = NhakoType.caption.style(tagColor).copy(
+                fontSize = if (isWideCircle) 11.sp else 10.sp,
+                fontWeight = FontWeight.SemiBold,
+            ),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+@Composable
+private fun StagingPreviewTray(
+    app: AppState,
+    onPreview: (FileItem) -> Unit,
+    onRemove: (FileItem) -> Unit,
+    onClear: () -> Unit,
+    onAdd: () -> Unit,
+) {
+    val c = Nhako.colors
+    val stagedFiles = app.staged
+    val stagedText = app.stagedText
+    val totalSize = formatBytes(stagedFiles.sumOf { it.size })
+    val countLabel = if (stagedText != null) {
+        t(if (isLink(stagedText)) "staged.link" else "staged.text")
+    } else {
+        "${stagedFiles.size} ${if (stagedFiles.size == 1) "item" else "items"} · $totalSize"
+    }
+
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(18.dp))
+            .background(c.surface)
+            .padding(13.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Row(
+            Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(7.dp),
+            ) {
+                Image(
+                    painter = painterResource(R.drawable.splash_bolt),
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp),
+                )
+                BasicText(
+                    "Ready to send",
+                    style = NhakoType.callout.style(c.textPrimary).copy(
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Bold,
+                    ),
+                )
+                Box(
+                    Modifier
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(BeamGold.copy(alpha = 0.16f))
+                        .padding(horizontal = 8.dp, vertical = 2.dp),
+                ) {
+                    BasicText(
+                        countLabel,
+                        style = NhakoType.caption.style(BeamGold).copy(
+                            fontSize = 10.5.sp,
+                            fontWeight = FontWeight.Bold,
+                        ),
+                    )
+                }
+            }
+            BasicText(
+                t("send.clear"),
+                modifier = Modifier.clickable { onClear() },
+                style = NhakoType.caption.style(c.accent).copy(
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                ),
+            )
+        }
+
+        if (stagedText != null) {
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(c.surfaceSunken)
+                    .padding(12.dp),
+            ) {
+                BasicText(
+                    textPreview(stagedText),
+                    style = NhakoType.callout.style(c.textPrimary),
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        } else {
+            LazyRow(
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                items(stagedFiles, key = { it.id }) { file ->
+                    StagedFileCard(
+                        file = file,
+                        onTap = { onPreview(file) },
+                        onRemove = { onRemove(file) },
+                    )
                 }
             }
         }
 
-        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Row(
+            Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
             BasicText(
-                device.name,
-                style = NhakoType.footnote.style(c.textPrimary).copy(fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center, letterSpacing = (-0.2).sp),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
+                if (stagedText != null) "Tap a device above to send" else "Swipe tray · Tap any file to preview",
+                style = NhakoType.caption.style(c.textSecondary).copy(fontSize = 11.5.sp),
             )
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                Box(Modifier.size(6.dp).clip(CircleShape).background(dotColor))
+            if (stagedText == null) {
                 BasicText(
-                    routeText,
-                    style = NhakoType.caption.style(c.textSecondary),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
+                    "+ Add",
+                    modifier = Modifier.clickable { onAdd() },
+                    style = NhakoType.caption.style(c.accent).copy(
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                    ),
                 )
             }
         }
     }
+}
+
+@Composable
+private fun StagedFileCard(
+    file: FileItem,
+    onTap: () -> Unit,
+    onRemove: () -> Unit,
+) {
+    val c = Nhako.colors
+    val thumbBitmap = remember(file.thumb) { decodeThumbBitmap(file.thumb) }
+    val ext = remember(file.name, file.mime) { fileKindBadge(file) }
+    val isVideo = file.mime.startsWith("video/")
+
+    Column(
+        Modifier
+            .width(112.dp)
+            .clip(RoundedCornerShape(13.dp))
+            .background(c.surfaceSunken)
+            .clickable { onTap() },
+    ) {
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .height(74.dp)
+                .background(Color(0xFF162238)),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (thumbBitmap != null) {
+                Image(
+                    bitmap = thumbBitmap,
+                    contentDescription = file.name,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize(),
+                )
+                if (isVideo) {
+                    Box(
+                        Modifier
+                            .size(28.dp)
+                            .clip(CircleShape)
+                            .background(Color(0xBF0A0C12)),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        PhIcon("play", size = 14.dp, tint = Color.White, weight = IconWeight.Fill)
+                    }
+                }
+            } else {
+                PhIcon(fileKindIcon(file), size = 28.dp, tint = c.accent, weight = IconWeight.Duotone)
+            }
+            Box(
+                Modifier
+                    .align(Alignment.BottomStart)
+                    .padding(start = 6.dp, bottom = 5.dp)
+                    .clip(RoundedCornerShape(5.dp))
+                    .background(Color(0xBF0A0C12))
+                    .padding(horizontal = 5.dp, vertical = 2.dp),
+            ) {
+                BasicText(
+                    ext,
+                    style = NhakoType.caption.style(Color.White).copy(
+                        fontSize = 9.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                    ),
+                )
+            }
+            Box(
+                Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(top = 5.dp, end = 5.dp)
+                    .size(20.dp)
+                    .clip(CircleShape)
+                    .background(Color(0xB80A0C12))
+                    .clickable { onRemove() },
+                contentAlignment = Alignment.Center,
+            ) {
+                PhIcon("x", size = 11.dp, tint = Color.White, weight = IconWeight.Bold)
+            }
+        }
+        Column(Modifier.padding(horizontal = 8.dp, vertical = 6.dp)) {
+            BasicText(
+                file.name,
+                style = NhakoType.caption.style(c.textPrimary).copy(
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.SemiBold,
+                ),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            BasicText(
+                formatBytes(file.size),
+                style = NhakoType.caption.style(c.textSecondary).copy(fontSize = 10.sp),
+                maxLines = 1,
+            )
+        }
+    }
+}
+
+@Composable
+private fun StagingLightbox(file: FileItem, onClose: () -> Unit) {
+    val c = Nhako.colors
+    val thumbBitmap = remember(file.thumb) { decodeThumbBitmap(file.thumb) }
+    val ext = remember(file.name, file.mime) { fileKindBadge(file) }
+
+    Column(
+        Modifier
+            .fillMaxSize()
+            .background(Color(0xE807090F))
+            .clickable { onClose() }
+            .padding(18.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Row(
+            Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            BasicText(
+                file.name,
+                modifier = Modifier.weight(1f),
+                style = NhakoType.headline.style(Color.White).copy(fontSize = 15.sp, fontWeight = FontWeight.Bold),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Spacer(Modifier.width(10.dp))
+            Box(
+                Modifier
+                    .size(34.dp)
+                    .clip(CircleShape)
+                    .background(Color(0x24FFFFFF))
+                    .clickable { onClose() },
+                contentAlignment = Alignment.Center,
+            ) {
+                PhIcon("x", size = 16.dp, tint = Color.White, weight = IconWeight.Bold)
+            }
+        }
+        Box(
+            Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(16.dp))
+                .background(Color(0x0DFFFFFF)),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (thumbBitmap != null) {
+                Image(
+                    bitmap = thumbBitmap,
+                    contentDescription = file.name,
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier.fillMaxSize().padding(12.dp),
+                )
+            } else {
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    PhIcon(fileKindIcon(file), size = 56.dp, tint = c.accent, weight = IconWeight.Duotone)
+                    BasicText(ext, style = NhakoType.title2.style(Color.White))
+                }
+            }
+        }
+        BasicText(
+            "$ext · ${formatBytes(file.size)}",
+            modifier = Modifier.fillMaxWidth(),
+            style = NhakoType.footnote.style(Color(0xB8FFFFFF)).copy(textAlign = TextAlign.Center),
+        )
+    }
+}
+
+private fun decodeThumbBitmap(dataUrl: String?): ImageBitmap? {
+    if (dataUrl.isNullOrBlank()) return null
+    val comma = dataUrl.indexOf(',')
+    val b64 = if (comma >= 0) dataUrl.substring(comma + 1) else dataUrl
+    return runCatching {
+        val bytes = Base64.decode(b64, Base64.DEFAULT)
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap()
+    }.getOrNull()
+}
+
+private fun fileKindBadge(file: FileItem): String {
+    val dot = file.name.lastIndexOf('.')
+    if (dot in 1 until file.name.length - 1) {
+        return file.name.substring(dot + 1).uppercase().take(4)
+    }
+    return when {
+        file.mime.startsWith("image/") -> "IMG"
+        file.mime.startsWith("video/") -> "VID"
+        file.mime.startsWith("audio/") -> "AUD"
+        file.mime == "application/pdf" -> "PDF"
+        else -> "FILE"
+    }
+}
+
+private fun fileKindIcon(file: FileItem): String = when {
+    file.mime.startsWith("image/") -> "image"
+    file.mime.startsWith("video/") -> "video-camera"
+    file.mime.startsWith("audio/") -> "music-note"
+    file.mime == "application/pdf" -> "file-pdf"
+    file.mime.contains("zip") || file.mime.contains("archive") -> "file-zip"
+    else -> "file"
 }

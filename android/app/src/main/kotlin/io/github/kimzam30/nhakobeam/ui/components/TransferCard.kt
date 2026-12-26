@@ -101,24 +101,48 @@ fun Beam(progress: Float, intensity: Float, mode: BeamMode, modifier: Modifier =
         BeamMode.Done -> c.success
         else -> c.beamCore
     }
-    Canvas(modifier.fillMaxWidth().height(14.dp).semantics { progressBarRangeInfo = ProgressBarRangeInfo(p, 0f..1f) }) {
-        val h = 6.dp.toPx()
-        val top = (size.height - h) / 2
-        val r = CornerRadius(h / 2)
-        if (glow > 0f) {
-            drawRoundRect(c.beamGlow.copy(alpha = c.beamGlow.alpha * glow), Offset(0f, top - 4.dp.toPx()), Size(size.width * p, h + 8.dp.toPx()), CornerRadius(h))
+    androidx.compose.foundation.layout.BoxWithConstraints(
+        modifier.fillMaxWidth().height(24.dp).semantics { progressBarRangeInfo = ProgressBarRangeInfo(p, 0f..1f) },
+        contentAlignment = Alignment.CenterStart,
+    ) {
+        val barWidth = maxWidth
+        Canvas(Modifier.fillMaxWidth().height(16.dp)) {
+            val h = 6.dp.toPx()
+            val top = (size.height - h) / 2
+            val r = CornerRadius(h / 2)
+            if (glow > 0f) {
+                drawRoundRect(c.beamGlow.copy(alpha = c.beamGlow.alpha * glow), Offset(0f, top - 4.dp.toPx()), Size(size.width * p, h + 8.dp.toPx()), CornerRadius(h))
+            }
+            drawRoundRect(c.beamTrack, Offset(0f, top), Size(size.width, h), r)
+            drawRoundRect(fillColor, Offset(0f, top), Size(size.width * p, h), r)
+            if (mode == BeamMode.Moving && !reduced && p > 0.02f) {
+                val w = 36.dp.toPx()
+                val x = shimmer.value * (size.width * p + w) - w
+                drawRoundRect(Color.White.copy(alpha = 0.45f), Offset(x.coerceAtLeast(0f), top), Size(w.coerceAtMost(size.width * p - x.coerceAtLeast(0f)).coerceAtLeast(0f), h), r)
+            }
         }
-        drawRoundRect(c.beamTrack, Offset(0f, top), Size(size.width, h), r)
-        drawRoundRect(fillColor, Offset(0f, top), Size(size.width * p, h), r)
-        if (mode == BeamMode.Moving && !reduced && p > 0.02f) {
-            val w = 36.dp.toPx()
-            val x = shimmer.value * (size.width * p + w) - w
-            drawRoundRect(Color.White.copy(alpha = 0.45f), Offset(x.coerceAtLeast(0f), top), Size(w.coerceAtMost(size.width * p - x.coerceAtLeast(0f)).coerceAtLeast(0f), h), r)
-        }
-        // A small bolt rides the front of the fill while bytes move. Paused, it stops and greys out.
+        // Personalized smiling Pixel Beam Mascot rides the front of the fill while bytes move.
         if ((mode == BeamMode.Moving || mode == BeamMode.Paused || mode == BeamMode.Reconnecting) && p in 0.02f..0.995f) {
             val moving = mode == BeamMode.Moving
-            drawBolt(Offset(size.width * p, size.height / 2), 14.dp.toPx(), if (moving) io.github.kimzam30.nhakobeam.design.NhakoBrand.yellow else c.textTertiary, if (moving) io.github.kimzam30.nhakobeam.design.NhakoBrand.navy else null, alpha = if (moving) 1f else 0.8f)
+            val mascotX = (barWidth * p - 11.dp).coerceIn(0.dp, (barWidth - 22.dp).coerceAtLeast(0.dp))
+            Box(
+                Modifier
+                    .padding(start = mascotX)
+                    .size(22.dp)
+                    .graphicsLayer { alpha = if (moving) 1f else 0.55f }
+                    .background(
+                        if (moving) androidx.compose.ui.graphics.Brush.radialGradient(listOf(Color(0x55FFD447), Color.Transparent))
+                        else androidx.compose.ui.graphics.SolidColor(Color.Transparent),
+                        CircleShape,
+                    ),
+                contentAlignment = Alignment.Center,
+            ) {
+                androidx.compose.foundation.Image(
+                    painter = androidx.compose.ui.res.painterResource(io.github.kimzam30.nhakobeam.R.drawable.beam_mascot),
+                    contentDescription = null,
+                    modifier = Modifier.height(20.dp),
+                )
+            }
         }
     }
 }

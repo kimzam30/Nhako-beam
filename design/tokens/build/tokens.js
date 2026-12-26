@@ -32,41 +32,41 @@ export const color = {
     "beamTrack": "#2F8FFF1F"
   },
   "dark": {
-    "canvas": "#0D0E11",
-    "surface": "#16181C",
-    "surfaceRaised": "#1E2126",
-    "surfaceSunken": "#090A0C",
-    "fill": "#262A31",
-    "fillPressed": "#2F343C",
+    "canvas": "#050608",
+    "surface": "#101218",
+    "surfaceRaised": "#181B24",
+    "surfaceSunken": "#000000",
+    "fill": "#1D212B",
+    "fillPressed": "#252A36",
     "separator": "#FFFFFF14",
-    "textPrimary": "#F1F2F4",
-    "textSecondary": "#A6ACB8",
-    "textTertiary": "#8F96A3",
-    "textDisabled": "#555B66",
+    "textPrimary": "#F5F7FB",
+    "textSecondary": "#A6ADBC",
+    "textTertiary": "#8D95A5",
+    "textDisabled": "#555C69",
     "accent": "#1A6FE0",
     "accentPressed": "#1559B8",
-    "accentSubtle": "#12263F",
-    "accentText": "#7DB8FF",
+    "accentSubtle": "#0F223D",
+    "accentText": "#6BB2FF",
     "onAccent": "#FFFFFF",
-    "success": "#4CC487",
-    "successSubtle": "#12271C",
-    "warning": "#F0A63C",
+    "success": "#34D399",
+    "successSubtle": "#0E261D",
+    "warning": "#F5B041",
     "warningSubtle": "#2B1F0C",
     "danger": "#FF6B6B",
     "dangerSubtle": "#2E1414",
     "onDanger": "#1A0505",
-    "focusRing": "#7DB8FF",
-    "scrim": "#000000A3",
+    "focusRing": "#6BB2FF",
+    "scrim": "#000000B8",
     "beamCore": "#4DA0FF",
-    "beamGlow": "#4DA0FF4D",
-    "beamTrack": "#4DA0FF24"
+    "beamGlow": "#1E78FF4D",
+    "beamTrack": "#1E78FF24"
   }
 };
 
 export const brand = {
-  "blue": "#2F8FFF",
+  "blue": "#1E78FF",
   "navy": "#1A6FE0",
-  "yellow": "#FFD23F"
+  "yellow": "#FFD447"
 };
 
 export const font = {

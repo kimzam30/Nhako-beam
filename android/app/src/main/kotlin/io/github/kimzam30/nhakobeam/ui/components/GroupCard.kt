@@ -76,7 +76,12 @@ fun GroupCard(app: AppState, id: String, transfers: List<Transfer>, modifier: Mo
 
     NCard(modifier) {
         Column(verticalArrangement = Arrangement.spacedBy(NhakoSpace.s3)) {
-            Row(verticalAlignment = Alignment.Top) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(NhakoSpace.s3)) {
+                androidx.compose.foundation.Image(
+                    painter = androidx.compose.ui.res.painterResource(io.github.kimzam30.nhakobeam.R.drawable.beam_mascot),
+                    contentDescription = null,
+                    modifier = Modifier.height(26.dp),
+                )
                 Column(Modifier.weight(1f)) {
                     BasicText(title, Modifier.semantics { liveRegion = LiveRegionMode.Polite }, style = NhakoType.headline.style(c.textPrimary))
                     BasicText(
@@ -84,7 +89,7 @@ fun GroupCard(app: AppState, id: String, transfers: List<Transfer>, modifier: Mo
                         style = NhakoType.footnote.style(c.textSecondary), maxLines = 1, overflow = TextOverflow.Ellipsis,
                     )
                 }
-                if (!allEnded) BasicText("$pct%", Modifier.padding(start = NhakoSpace.s3), style = NhakoType.footnote.style(c.textSecondary))
+                if (!allEnded) BasicText("$pct%", Modifier.padding(start = NhakoSpace.s2), style = NhakoType.footnote.style(c.accentText).copy(fontWeight = FontWeight.Bold))
                 else NIconButton("x", t("group.dismiss"), { app.dismissGroup(id) })
             }
             Column {
@@ -138,8 +143,24 @@ private fun GroupRow(app: AppState, x: Transfer) {
             BasicText(app.deviceName(x.deviceId), Modifier.weight(1f), style = NhakoType.footnote.style(c.textPrimary).copy(fontWeight = FontWeight(500)), maxLines = 1, overflow = TextOverflow.Ellipsis)
             BasicText(state, Modifier.padding(start = NhakoSpace.s3), style = NhakoType.footnote.style(stateColor))
         }
-        Box(Modifier.fillMaxWidth().height(6.dp).clip(CircleShape).background(c.beamTrack)) {
-            Box(Modifier.fillMaxWidth(fill.coerceIn(0f, 1f)).fillMaxHeight().clip(CircleShape).background(fillColor))
+        val clamped = fill.coerceIn(0f, 1f)
+        val activeMoving = x.status == TransferStatus.Transferring || x.status == TransferStatus.Paused || x.status == TransferStatus.Reconnecting
+        androidx.compose.foundation.layout.BoxWithConstraints(
+            Modifier.fillMaxWidth().height(20.dp),
+            contentAlignment = Alignment.CenterStart,
+        ) {
+            val w = maxWidth
+            Box(Modifier.fillMaxWidth().height(6.dp).clip(CircleShape).background(c.beamTrack)) {
+                Box(Modifier.fillMaxWidth(clamped).fillMaxHeight().clip(CircleShape).background(fillColor))
+            }
+            if (activeMoving && clamped in 0.02f..0.995f) {
+                val mx = (w * clamped - 9.dp).coerceIn(0.dp, (w - 18.dp).coerceAtLeast(0.dp))
+                androidx.compose.foundation.Image(
+                    painter = androidx.compose.ui.res.painterResource(io.github.kimzam30.nhakobeam.R.drawable.beam_mascot),
+                    contentDescription = null,
+                    modifier = Modifier.padding(start = mx).height(18.dp),
+                )
+            }
         }
     }
 }

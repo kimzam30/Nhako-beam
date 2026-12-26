@@ -161,7 +161,7 @@ class AppState {
   lanDiscovery = $state(true);
   /** Android: always ready to receive with no screen open (the phone app's ReceiverService). The
    *  prototype's phone layout shows the switch; nothing runs behind it here. */
-  alwaysReady = $state(true);
+  alwaysReady = $state(false);
   /** When something worth a reaction last happened (ms): the mascot shows it for a moment
    *  (lib/stage/mood.ts). Set where the matching sounds play. */
   moments = $state({ found: 0, done: 0, failed: 0 });
@@ -468,7 +468,6 @@ class AppState {
     const now = Date.now();
     if (now < this.foundQuietUntil) return;
     this.foundQuietUntil = now + 2000;
-    playSound('found');
     this.moments.found = now;
   }
 
@@ -829,6 +828,10 @@ class AppState {
   clearStaged(): void {
     this.staged = [];
     this.stagedText = null;
+  }
+
+  removeStaged(id: string): void {
+    this.staged = this.staged.filter((f) => f.id !== id);
   }
 
   /** Asks Home to open its file or folder picker, then send what's picked to `deviceId`. */

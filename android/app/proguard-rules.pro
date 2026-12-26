@@ -4,6 +4,7 @@
 -keep class * extends com.sun.jna.** { *; }
 -keep class * implements com.sun.jna.** { *; }
 -keep class io.github.kimzam30.nhakobeam.core.** { *; }
+-keep class io.github.kimzam30.nhakobeam.engine.AndroidJni { *; }
 -dontwarn java.awt.**
 
 # Line numbers in crash reports.

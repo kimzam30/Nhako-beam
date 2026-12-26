@@ -2,25 +2,26 @@
   import { app, prettyPath } from '../lib/state/app.svelte';
   import { canTrust } from '../lib/state/sendList';
   import { fileMenu as fileMenuSetting, keepRunning as keepRunningSetting, startAtLogin as startAtLoginSetting, type FileMenu } from '../lib/shell';
-  import { prefs, type HomeStagePref, type MotionPref, type SoundPref, type ThemePref } from '../lib/state/prefs.svelte';
+  import { prefs, type HomeStagePref, type MotionPref, type RoomThemePref, type SoundPref, type ThemePref } from '../lib/state/prefs.svelte';
+  import { ROOM_THEMES } from '../lib/stage/roomThemes';
   import { t, type CopyKey } from '../lib/copy';
   import { springIn, quickOut, springFlip, stagger } from '../lib/motion/transitions';
   import DeviceOrb from '../components/DeviceOrb.svelte';
   import Button from '../components/Button.svelte';
   import Icon from '../components/Icon.svelte';
   import IconButton from '../components/IconButton.svelte';
+  import PixelBolt from '../components/PixelBolt.svelte';
   import Segmented from '../components/Segmented.svelte';
   import Toggle from '../components/Toggle.svelte';
   import ConnectionSettings from '../components/ConnectionSettings.svelte';
   import type { WhoCanSend } from '../lib/engine/types';
 
-  type SettingsTab = 'general' | 'devices' | 'appearance' | 'network' | 'about';
+  type SettingsTab = 'general' | 'devices' | 'appearance' | 'advanced';
   const TABS: { id: SettingsTab; label: CopyKey; icon: string }[] = [
     { id: 'general', label: 'settings.tab.general', icon: 'gear-six' },
     { id: 'devices', label: 'settings.tab.devices', icon: 'devices' },
     { id: 'appearance', label: 'settings.tab.appearance', icon: 'sparkle' },
-    { id: 'network', label: 'settings.tab.network', icon: 'globe-hemisphere-west' },
-    { id: 'about', label: 'settings.tab.about', icon: 'info' },
+    { id: 'advanced', label: 'settings.tab.advanced', icon: 'globe-hemisphere-west' },
   ];
   let activeTab = $state<SettingsTab>('general');
   let tabEls = $state<(HTMLButtonElement | null)[]>([]);
@@ -81,49 +82,39 @@
     app.navigate('home');
   }
 
-  // The name is a draft until you confirm it with the bolt button or Enter. Escape puts the saved
-  // name back. Nothing saves on its own, so a half-typed name never reaches your other devices.
+  // Tap-to-Rename modal (zero inline bolt auto-pop, zero Settings reflow).
+  let renameOpen = $state(false);
   let draft = $state(app.selfName);
-  let editing = $state(false);
-  let justSaved = $state(false);
-  let savedTimer: ReturnType<typeof setTimeout> | undefined;
-  // The engine can settle the name (first start); follow it unless you are mid-edit.
-  $effect(() => {
-    const saved = app.selfName;
-    if (!editing) draft = saved;
-  });
   const clean = $derived(draft.trim());
-  const nameChanged = $derived(clean !== app.selfName);
-  const nameEmpty = $derived(clean.length === 0);
-  const canSave = $derived(nameChanged && !nameEmpty);
-  const nameNote = $derived(nameEmpty ? t('settings.device.name.empty') : justSaved ? t('settings.device.name.saved') : nameChanged ? t('settings.device.name.hint') : '');
+  const canSave = $derived(clean.length > 0 && clean !== app.selfName);
 
+  function openRename() {
+    draft = app.selfName;
+    renameOpen = true;
+  }
+  function closeRename() {
+    renameOpen = false;
+  }
   function saveName() {
     if (!canSave) return;
     app.selfName = clean;
     draft = clean;
-    editing = false;
+    renameOpen = false;
     app.persist();
     app.engine.renameSelf(clean);
-    justSaved = true;
-    clearTimeout(savedTimer);
-    savedTimer = setTimeout(() => (justSaved = false), 1400);
   }
   function nameKey(e: KeyboardEvent) {
     if (e.key === 'Enter') {
       e.preventDefault();
       saveName();
-    } else if (e.key === 'Escape' && draft !== app.selfName) {
-      // Undo the edit; a second Escape leaves Settings as before.
+    } else if (e.key === 'Escape') {
       e.stopPropagation();
-      draft = app.selfName;
-      editing = false;
+      closeRename();
     }
   }
-  $effect(() => () => clearTimeout(savedTimer));
 </script>
 
-<svelte:window onkeydown={(e) => e.key === 'Escape' && !app.sheet && back()} />
+<svelte:window onkeydown={(e) => e.key === 'Escape' && !app.sheet && !renameOpen && back()} />
 
 <section class="settings" data-testid="settings">
   <header class="bar">
@@ -131,42 +122,45 @@
     <h1>{t('settings.title')}</h1>
   </header>
 
-  <div class="tabs" role="tablist" aria-label={t('settings.title')}>
-    {#each TABS as tab, i (tab.id)}
-      <button
-        bind:this={tabEls[i]}
-        class="tab-pill"
-        class:active={activeTab === tab.id}
-        role="tab"
-        aria-selected={activeTab === tab.id}
-        tabindex={activeTab === tab.id ? 0 : -1}
-        data-testid="settings-tab-{tab.id}"
-        onclick={() => (activeTab = tab.id)}
-        onkeydown={(e) => onTabKey(e, i)}
-      >
-        <Icon name={tab.icon} size={15} weight={activeTab === tab.id ? 'fill' : 'duotone'} />
-        <span>{t(tab.label)}</span>
-      </button>
-    {/each}
-  </div>
+  <div class="set-shell">
+    <div class="tabs" role="tablist" aria-label={t('settings.title')}>
+      {#each TABS as tab, i (tab.id)}
+        <button
+          bind:this={tabEls[i]}
+          class="tab-pill"
+          class:active={activeTab === tab.id}
+          role="tab"
+          aria-selected={activeTab === tab.id}
+          tabindex={activeTab === tab.id ? 0 : -1}
+          data-testid="settings-tab-{tab.id}"
+          onclick={() => (activeTab = tab.id)}
+          onkeydown={(e) => onTabKey(e, i)}
+        >
+          <Icon name={tab.icon} size={19} weight={activeTab === tab.id ? 'fill' : 'duotone'} />
+          <span>{t(tab.label)}</span>
+        </button>
+      {/each}
+    </div>
 
-  <div class="sections" role="tabpanel">
+    <div class="sections" role="tabpanel">
     {#if activeTab === 'general'}
+    <div class="identity-strip" in:springIn={{ delay: 0 }}>
+      <PixelBolt size={44} label="Beam" />
+      <div class="id-meta">
+        <strong>{app.selfName || t('home.orb.you')}</strong>
+        <span>{t('stage.circle')} · {t('devices.ready')}</span>
+      </div>
+    </div>
     <section class="group" in:springIn={{ delay: stagger(0) }}>
       <h2>{t('settings.section.device')}</h2>
       <div class="card">
-        <div class="field">
-          <label for="settings-name">{t('settings.device.name')}</label>
-          <span class="name-row">
-            <span class="charge name"><input id="settings-name" bind:value={draft} maxlength="32" oninput={() => ((editing = true), (justSaved = false))} onkeydown={nameKey} aria-describedby="settings-name-note" data-testid="settings-name" /></span>
-            {#if nameChanged || justSaved}
-              <button class="name-ok" class:saved={justSaved} class:ready={canSave} disabled={!canSave} aria-label={t('settings.device.name.save')} title={t('settings.device.name.save')} onclick={saveName} data-testid="settings-name-save" in:springIn={{ scale: 0.6, y: 0, preset: 'snappy' }} out:quickOut={{ scale: 0.6, y: 0 }}>
-                <Icon name={justSaved ? 'check' : 'lightning'} weight={justSaved ? 'bold' : 'fill'} size={16} />
-              </button>
-            {/if}
+        <button class="field link" onclick={openRename} data-testid="settings-name">
+          <span>{t('settings.device.name')}</span>
+          <span class="value rename-val">
+            <strong>{app.selfName || t('home.orb.you')}</strong>
+            <Icon name="caret-right" size={16} />
           </span>
-        </div>
-        <p class="name-note" class:bad={nameEmpty} class:good={justSaved && !nameEmpty} id="settings-name-note" role="status">{nameNote}</p>
+        </button>
         <div class="sep"></div>
         <div class="field">
           <span>{t('settings.device.save')}</span>
@@ -275,7 +269,7 @@
                 <strong>{d.name}</strong>
                 <span class="muted tabular">{d.fingerprint}</span>
               </div>
-              <IconButton icon="trash" label="{t('settings.trusted.remove')} {d.name}" tone="danger" testid="remove-{d.id}" onclick={() => (app.sheet = { kind: 'confirmRemove', deviceId: d.id })} />
+              <IconButton icon="trash" label="{t('settings.trusted.remove')} {d.name}" tone="danger" testid="remove-{d.id}" onclick={() => { app.sheet = { kind: 'confirmRemove', deviceId: d.id }; }} />
             </div>
             <Toggle checked={d.autoAccept} label={t('settings.trusted.autoAccept')} testid="auto-{d.id}" onchange={(v) => app.engine.setAutoAccept(d.id, v)} />
           </div>
@@ -305,14 +299,14 @@
     </section>
     {/if}
 
-    {#if activeTab === 'network'}
+    {#if activeTab === 'advanced'}
     <section class="group" in:springIn={{ delay: stagger(0) }}>
       <h2>{t('settings.section.connection')}</h2>
       <div class="card lan">
         <Toggle
           checked={app.lanDiscovery}
           label={t('settings.network.lan')}
-          hint={t('settings.network.lan.hint')}
+          hint="Find devices on the same Wi-Fi"
           testid="lan-discovery"
           onchange={async (on) => {
             if (!(await app.setLanDiscovery(on))) app.lanDiscovery = !on;
@@ -346,16 +340,19 @@
         {#if prefs.homeStage === 'room'}
         <div class="field col">
           <span>{t('settings.room.title')}</span>
-          <Segmented
-            label={t('settings.room.title')}
-            testid="room-person"
-            bind:value={prefs.roomPerson}
-            onchange={() => prefs.save()}
-            options={[
-              { value: 'boy', label: t('settings.room.boy') },
-              { value: 'girl', label: t('settings.room.girl') },
-            ]}
-          />
+          <div class="room-theme-grid" data-testid="room-person">
+            {#each ROOM_THEMES as room (room.id)}
+              <button
+                class="room-thumb"
+                class:active={prefs.roomPerson === room.id}
+                onclick={() => { prefs.roomPerson = room.id; prefs.save(); }}
+                data-testid="room-theme-{room.id}"
+              >
+                <img src={room.land} alt={room.label} loading="lazy" />
+                <span>{room.label}</span>
+              </button>
+            {/each}
+          </div>
           <span class="hint">{t('settings.room.note')}</span>
         </div>
         {/if}
@@ -407,8 +404,8 @@
     </section>
     {/if}
 
-    {#if activeTab === 'about'}
-    <section class="group" in:springIn={{ delay: stagger(0) }}>
+    {#if activeTab === 'advanced'}
+    <section class="group" in:springIn={{ delay: stagger(1) }}>
       <h2>{t('settings.about.title')}</h2>
       <div class="card">
         <div class="field"><span>{t('settings.about.version', { version: app.version || '2.0.0' })}</span></div>
@@ -493,12 +490,35 @@
       </div>
     </section>
     {/if}
+    </div>
   </div>
+
+  {#if renameOpen}
+    <div class="rename-backdrop" role="presentation" onclick={closeRename}>
+      <div class="rename-modal" role="dialog" aria-modal="true" aria-labelledby="rename-modal-title" tabindex="-1" onclick={(e) => e.stopPropagation()} onkeydown={nameKey}>
+        <h3 id="rename-modal-title">Rename this device</h3>
+        <!-- svelte-ignore a11y_autofocus -->
+        <input
+          class="rename-input"
+          bind:value={draft}
+          maxlength="32"
+          autofocus
+          placeholder={t('settings.device.name')}
+          aria-label={t('settings.device.name')}
+          data-testid="settings-name-input"
+        />
+        <div class="rename-actions">
+          <Button variant="secondary" size="sm" onclick={closeRename}>{t('send.cancel')}</Button>
+          <Button variant="primary" size="sm" disabled={!canSave} onclick={saveName} testid="settings-name-save">{t('settings.device.name.save')}</Button>
+        </div>
+      </div>
+    </div>
+  {/if}
 </section>
 
 <style>
   .settings {
-    max-width: 640px;
+    max-width: 900px;
     margin: 0 auto;
     padding: var(--space-5) var(--space-5) calc(var(--space-9) + env(safe-area-inset-bottom));
   }
@@ -508,38 +528,147 @@
     gap: var(--space-2);
     margin: 0 0 var(--space-4) calc(var(--space-3) * -1);
   }
+  .set-shell {
+    display: grid;
+    grid-template-columns: 250px minmax(0, 1fr);
+    gap: var(--space-6);
+    align-items: start;
+  }
   .tabs {
     display: flex;
-    gap: var(--space-2);
-    overflow-x: auto;
-    scrollbar-width: none;
-    padding: 2px 0 var(--space-5);
-  }
-  .tabs::-webkit-scrollbar {
-    display: none;
+    flex-direction: column;
+    gap: 6px;
+    position: sticky;
+    top: var(--space-4);
+    padding-right: var(--space-4);
+    border-right: 1px solid var(--color-separator);
   }
   .tab-pill {
-    flex: none;
+    min-width: 0;
+    width: 100%;
     display: inline-flex;
     align-items: center;
-    gap: 6px;
-    padding: 8px 14px;
-    border: 1px solid var(--color-separator);
-    border-radius: var(--radius-full);
-    background: var(--color-surface);
+    justify-content: flex-start;
+    gap: 12px;
+    padding: 12px 14px;
+    border: 0;
+    border-radius: 14px;
+    background: transparent;
     color: var(--color-text-secondary);
-    font-size: var(--type-footnote-size);
+    font-size: var(--type-body-size);
     font-weight: 600;
     cursor: pointer;
-    transition: background-color var(--duration-fast) ease, color var(--duration-fast) ease, border-color var(--duration-fast) ease;
+    transition: background-color var(--duration-fast) ease, color var(--duration-fast) ease;
+  }
+  .tab-pill span {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
   .tab-pill:hover {
+    background: var(--color-fill);
     color: var(--color-text-primary);
   }
   .tab-pill.active {
-    background: var(--color-accent);
-    border-color: var(--color-accent);
-    color: var(--color-on-accent);
+    background: var(--color-accent-subtle);
+    color: var(--color-accent-text);
+  }
+  @media (max-width: 720px) {
+    .settings {
+      max-width: 640px;
+    }
+    .set-shell {
+      grid-template-columns: minmax(0, 1fr);
+      gap: var(--space-4);
+    }
+    .tabs {
+      position: static;
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 4px;
+      padding-right: 0;
+      border-right: 0;
+      padding-bottom: 6px;
+      border-bottom: 1px solid var(--color-separator);
+    }
+    .tab-pill {
+      flex-direction: column;
+      justify-content: center;
+      gap: 3px;
+      padding: 7px 2px;
+      font-size: 11px;
+    }
+  }
+  .identity-strip {
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
+    padding: var(--space-3) var(--space-4);
+    border-radius: var(--radius-lg);
+    background: var(--color-surface);
+    box-shadow: var(--elevation-1);
+  }
+  .identity-strip .id-meta {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+  }
+  .identity-strip .id-meta strong {
+    font-size: var(--type-headline-size);
+    font-weight: 700;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .identity-strip .id-meta span {
+    font-size: var(--type-footnote-size);
+    color: var(--color-text-secondary);
+  }
+  .room-theme-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 10px;
+  }
+  @media (max-width: 480px) {
+    .room-theme-grid {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+  }
+  .room-thumb {
+    position: relative;
+    aspect-ratio: 16 / 10;
+    border: 0;
+    padding: 0;
+    border-radius: var(--radius-md);
+    overflow: hidden;
+    cursor: pointer;
+    background: #0a0c12;
+    box-shadow: var(--elevation-1);
+    transition: transform 150ms ease, box-shadow 150ms ease;
+  }
+  .room-thumb:hover {
+    transform: translateY(-2px);
+  }
+  .room-thumb.active {
+    box-shadow: 0 0 0 2.5px #ffd447, var(--elevation-2);
+  }
+  .room-thumb img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+  }
+  .room-thumb span {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    padding: 4px 6px;
+    background: rgba(8, 10, 16, 0.78);
+    color: #fff;
+    font-size: 11px;
+    font-weight: 700;
+    text-align: center;
   }
   .tab-pill:focus-visible {
     outline: 2px solid var(--color-focus-ring);
@@ -580,14 +709,14 @@
     color: var(--color-text-secondary);
   }
   .card {
-    padding: var(--space-2) var(--space-5);
+    padding: 0;
     border-radius: var(--radius-lg);
-    background: var(--color-surface);
-    box-shadow: var(--elevation-1);
+    background: transparent;
+    box-shadow: none;
   }
   .card.lan,
   .card.always {
-    margin-bottom: var(--space-4);
+    margin-bottom: var(--space-3);
   }
   .update {
     color: var(--color-accent-text);
@@ -608,12 +737,12 @@
   }
   .card.stack {
     display: grid;
-    gap: var(--space-5);
-    padding: var(--space-5);
+    gap: var(--space-3);
+    padding: 0;
   }
   .sep {
-    height: 1px;
-    background: var(--color-separator);
+    height: 4px;
+    background: transparent;
   }
   .field {
     display: flex;
@@ -621,84 +750,64 @@
     justify-content: space-between;
     gap: var(--space-4);
     min-height: var(--size-control-lg);
+    padding: var(--space-2) var(--space-3);
+    border-radius: 14px;
+    transition: background-color var(--duration-fast) ease;
+  }
+  .field:hover {
+    background: var(--color-fill);
   }
   .field.col {
     display: grid;
     gap: var(--space-3);
     min-height: 0;
   }
-  .field .name-row {
-    flex: 1;
-    min-width: 0;
-    max-width: 296px;
-    display: flex;
-    align-items: center;
-    justify-content: flex-end;
-    gap: var(--space-2);
+  .rename-val strong {
+    color: var(--color-accent-text);
+    font-weight: 600;
   }
-  .field .name {
-    flex: 1;
-    min-width: 0;
-    max-width: 260px;
-  }
-  .name-ok {
-    flex: none;
-    width: 30px;
-    height: 30px;
+  .rename-backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: 60;
+    background: rgba(0, 0, 0, 0.62);
+    backdrop-filter: blur(4px);
     display: grid;
     place-items: center;
+    padding: var(--space-5);
+  }
+  .rename-modal {
+    width: min(100%, 380px);
+    padding: 20px;
+    border-radius: 22px;
+    background: var(--color-surface-raised);
+    box-shadow: var(--elevation-3);
+    display: grid;
+    gap: 14px;
+  }
+  .rename-modal h3 {
+    margin: 0;
+    font-size: var(--type-headline-size);
+    font-weight: 700;
+  }
+  .rename-input {
+    width: 100%;
+    padding: 10px 14px;
     border: 0;
-    border-radius: 999px;
-    background: var(--color-fill);
-    color: var(--color-text-disabled);
-    transition: background-color var(--duration-fast) ease, color var(--duration-fast) ease, transform var(--duration-fast) ease;
-  }
-  .name-ok.ready {
-    background: var(--color-accent);
-    color: var(--color-on-accent);
-    cursor: pointer;
-  }
-  .name-ok.ready:active {
-    transform: scale(0.92);
-  }
-  .name-ok.saved {
-    background: var(--color-success);
-    /* The page's ink: white on dark theme's light green is 2.2:1, this is 9:1 (light: 4.9:1). */
-    color: var(--color-canvas);
-  }
-  .name-ok:focus-visible {
-    outline: 2px solid var(--color-focus-ring);
-    outline-offset: 2px;
-  }
-  .name-note {
-    margin: 0 0 var(--space-2);
-    font-size: var(--type-footnote-size);
-    line-height: var(--type-footnote-line);
-    color: var(--color-text-secondary);
-    text-align: right;
-  }
-  .name-note:empty {
-    display: none;
-  }
-  .name-note.bad {
-    color: var(--color-danger);
-  }
-  .name-note.good {
-    color: var(--color-success);
-  }
-  .field input {
-    flex: 1;
-    min-width: 0;
-    max-width: 260px;
-    padding: var(--space-2) var(--space-3);
-    border: 0;
-    border-radius: var(--radius-sm);
+    border-radius: 12px;
     background: var(--color-surface-sunken);
-    text-align: right;
+    color: var(--color-text-primary);
+    font-size: var(--type-body-size);
+    box-sizing: border-box;
   }
-  .field input:focus {
+  .rename-input:focus {
     outline: none;
     box-shadow: inset 0 0 0 2px var(--color-accent);
+  }
+  .rename-actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 8px;
   }
   .value {
     display: inline-flex;

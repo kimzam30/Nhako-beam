@@ -4,7 +4,7 @@
   // at a speed tied to throughput. Everything animates transform and opacity only.
   import { SpringValue } from '../lib/motion/springs';
   import { prefs } from '../lib/state/prefs.svelte';
-  import Bolt from './Bolt.svelte';
+  import PixelBolt from './PixelBolt.svelte';
 
   type Mode = 'moving' | 'idle' | 'paused' | 'reconnecting' | 'done' | 'failed';
 
@@ -74,7 +74,7 @@
   </div>
   <div class="rail" bind:this={rail} aria-hidden="true">
     {#if head}
-      <span class="head" class:still={mode !== 'moving'} data-testid="beam-head"><Bolt size={14} tone={mode === 'moving' ? 'brand' : 'current'} /></span>
+      <span class="head" class:still={mode !== 'moving'} data-testid="beam-head"><PixelBolt size={22} label="" /></span>
     {/if}
   </div>
 </div>
@@ -89,14 +89,15 @@
   }
   .head {
     position: absolute;
-    right: -7px;
+    right: -11px;
     top: 50%;
     translate: 0 -50%;
-    color: var(--color-text-tertiary);
+    filter: drop-shadow(0 0 8px rgba(255, 212, 71, 0.55));
     transition: opacity var(--duration-base) var(--ease-standard);
   }
   .head.still {
-    opacity: 0.8;
+    opacity: 0.55;
+    filter: grayscale(0.7);
   }
   .beam {
     position: relative;

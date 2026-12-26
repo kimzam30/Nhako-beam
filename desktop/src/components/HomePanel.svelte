@@ -125,9 +125,9 @@
   function down(e: PointerEvent) {
     const el = e.target as HTMLElement;
     if (e.pointerType === 'mouse' && e.button !== 0) return;
-    // The lower part of the room counts too, so a closed panel is easy to bring back.
+    // Any empty area of the Home stage (Compact or Lofi) can drag the action bar up or down.
     const onTray = !!el.closest('[data-panel]');
-    const inRoom = !!el.closest('[data-testid="radar"]:not([data-stage="simple"])') && !el.closest('button') && e.clientY > innerHeight * 0.55;
+    const inRoom = !!el.closest('[data-testid="radar"]') && !el.closest('button, a, input, [role="button"]');
     if ((!onTray && !inRoom) || app.sheet || app.drag || el.closest('[data-testid="staged-stack"]')) return;
     const caught = running;
     cancelAnimationFrame(raf);
@@ -247,13 +247,13 @@
         </div>
         {#if !staging}
           <div class="rv round"><IconButton icon="folder-simple" label={t('home.action.folder')} size={22} testid="send-folder" onclick={onfolder} /></div>
-          <div class="rv round"><IconButton icon="text-aa" label={t('home.action.text')} size={22} testid="send-text" onclick={() => (app.sheet = { kind: 'compose' })} /></div>
+          <div class="rv round"><IconButton icon="text-aa" label={t('home.action.text')} size={22} testid="send-text" onclick={() => { app.sheet = { kind: 'compose' }; }} /></div>
           <div class="rv round"><IconButton icon="clipboard-text" label={t('home.action.clipboard')} size={22} testid="send-clipboard" onclick={() => void app.stageClipboard()} /></div>
         {/if}
       </div>
       <div class="row2">
-        <div class="rv"><Button variant="secondary" icon="qr-code" testid="send-code" onclick={() => (app.sheet = { kind: 'showCode' })}>{t('home.action.yourCode')}</Button></div>
-        <div class="rv"><Button variant="secondary" icon="download-simple" testid="receive-code" onclick={() => (app.sheet = { kind: app.isAndroid ? 'scan' : 'enterCode' })}>{t(app.isAndroid ? 'home.action.scanCode' : 'home.action.enterCode')}</Button></div>
+        <div class="rv"><Button variant="secondary" icon="qr-code" testid="send-code" onclick={() => { app.sheet = { kind: 'showCode' }; }}>{t('home.action.yourCode')}</Button></div>
+        <div class="rv"><Button variant="secondary" icon="download-simple" testid="receive-code" onclick={() => { app.sheet = { kind: app.isAndroid ? 'scan' : 'enterCode' }; }}>{t(app.isAndroid ? 'home.action.scanCode' : 'home.action.enterCode')}</Button></div>
       </div>
     </nav>
     {#if bubbles.length}
@@ -282,7 +282,7 @@
     touch-action: none;
     user-select: none;
     -webkit-user-select: none;
-    z-index: 2;
+    z-index: 15;
   }
   .handle {
     display: block;

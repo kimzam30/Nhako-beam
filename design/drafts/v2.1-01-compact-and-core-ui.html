@@ -1,0 +1,735 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Beam v2.1 Draft 1: Compact UI (Borderless Minimal, Floating v2.0.4 Bar &amp; Mascot)</title>
+<style>
+  :root {
+    --bg-page: #080a0f;
+    --bg-rail: #0b0e15;
+    --bg-feed: #10141e;
+    --bg-lift: rgba(255, 255, 255, 0.04);
+    --bg-hover: rgba(255, 255, 255, 0.075);
+    --bg-elevated: #1c2231;
+    --text-1: #f5f7fb;
+    --text-2: #98a2b8;
+    --text-3: #636d82;
+    --beam: #2f8fff;
+    --beam-soft: rgba(47, 143, 255, 0.15);
+    --gold: #ffd447;
+    --gold-soft: rgba(255, 212, 71, 0.14);
+    --nearby: #10b981;
+    --nearby-soft: rgba(16, 185, 129, 0.15);
+    --slot-ghost: rgba(255, 255, 255, 0.04);
+    --ambient: 0 10px 30px rgba(0, 0, 0, 0.28);
+    --fade-bottom: linear-gradient(180deg, rgba(16, 20, 30, 0) 0%, rgba(16, 20, 30, 0.82) 38%, rgba(16, 20, 30, 0.96) 100%);
+  }
+  [data-theme="light"] {
+    --bg-page: #e8ecf4;
+    --bg-rail: #ffffff;
+    --bg-feed: #f4f6fb;
+    --bg-lift: rgba(255, 255, 255, 0.85);
+    --bg-hover: #ffffff;
+    --bg-elevated: #e7ecf5;
+    --text-1: #0f172a;
+    --text-2: #526077;
+    --text-3: #8391a7;
+    --beam: #1a6fe0;
+    --beam-soft: rgba(26, 111, 224, 0.11);
+    --gold: #d99700;
+    --gold-soft: rgba(255, 196, 46, 0.18);
+    --nearby: #059669;
+    --nearby-soft: rgba(5, 150, 105, 0.12);
+    --slot-ghost: rgba(15, 23, 42, 0.045);
+    --ambient: 0 8px 24px rgba(15, 23, 42, 0.07);
+    --fade-bottom: linear-gradient(180deg, rgba(244, 246, 251, 0) 0%, rgba(244, 246, 251, 0.86) 40%, rgba(244, 246, 251, 0.98) 100%);
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
+  body { background: var(--bg-page); color: var(--text-1); min-height: 100vh; padding: 16px 20px 40px; }
+
+  .studio-bar {
+    max-width: 1280px; margin: 0 auto 16px; padding: 11px 16px;
+    background: var(--bg-rail); border-radius: 16px; box-shadow: var(--ambient);
+    display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px;
+  }
+  .studio-title { font-size: 14px; font-weight: 700; display: flex; align-items: center; gap: 10px; }
+  .studio-title span.tag { font-size: 11px; font-weight: 650; padding: 3px 9px; border-radius: 999px; background: var(--beam-soft); color: var(--beam); }
+  .controls { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  .seg { display: inline-flex; background: var(--bg-elevated); padding: 3px; border-radius: 10px; }
+  .seg button {
+    border: 0; background: transparent; color: var(--text-2); font-size: 11.5px; font-weight: 650;
+    padding: 6px 11px; border-radius: 7px; cursor: pointer; transition: 0.15s; white-space: nowrap;
+  }
+  .seg button.active { background: var(--beam); color: #fff; }
+
+  .stage-wrap { display: flex; justify-content: center; align-items: flex-start; }
+  .device-frame {
+    width: 390px; height: 785px; border-radius: 34px; overflow: hidden;
+    border: 6px solid #202430; background: var(--bg-feed);
+    box-shadow: 0 28px 80px rgba(0, 0, 0, 0.55);
+    display: flex; flex-direction: column; position: relative; transition: width 0.25s ease, height 0.25s ease;
+  }
+  .device-frame.tablet { width: min(960px, 95vw); height: 650px; border-radius: 26px; }
+  .device-frame.desktop { width: min(1120px, 95vw); height: 685px; border-radius: 16px; border: 0; box-shadow: 0 24px 70px rgba(0, 0, 0, 0.50); }
+
+  /* Brand-first Header (Zero borders) */
+  .app-header {
+    background: var(--bg-rail); padding: 14px 18px 8px;
+    display: flex; align-items: center; justify-content: space-between; flex-shrink: 0;
+  }
+  .brand-lockup { display: flex; align-items: center; gap: 9px; }
+  .brand-name { font-size: 19px; font-weight: 750; letter-spacing: -0.025em; }
+  .header-actions { display: flex; align-items: center; gap: 4px; }
+  .icon-btn {
+    width: 36px; height: 36px; border-radius: 999px; border: 0; background: transparent;
+    color: var(--text-2); display: grid; place-items: center; cursor: pointer; position: relative; transition: 0.15s;
+  }
+  .icon-btn:hover { background: var(--bg-hover); color: var(--text-1); }
+  .update-dot {
+    position: absolute; top: 6px; right: 6px; width: 8px; height: 8px; border-radius: 50%;
+    background: var(--gold); box-shadow: 0 0 0 2px var(--bg-rail);
+  }
+
+  /* Upper Zone: Vibrant Device Rail (Soft shadow separation, no hard border line) */
+  .rail-zone {
+    background: var(--bg-rail); padding: 4px 18px 16px;
+    box-shadow: 0 10px 26px rgba(0, 0, 0, 0.16);
+    position: relative; z-index: 3; flex-shrink: 0;
+  }
+  .rail-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; }
+  .rail-label { font-size: 12.5px; font-weight: 700; color: var(--beam); }
+  .select-btn {
+    border: 0; background: var(--beam-soft); color: var(--beam);
+    font-size: 11.5px; font-weight: 700; padding: 5px 12px; border-radius: 999px; cursor: pointer;
+  }
+  .select-btn.active { background: var(--beam); color: #fff; }
+  .device-rail {
+    display: flex; align-items: flex-start; gap: 15px; overflow-x: auto; padding: 6px 4px 4px;
+    scrollbar-width: none;
+  }
+  .device-rail::-webkit-scrollbar { display: none; }
+  .dev-item {
+    display: flex; flex-direction: column; align-items: center; gap: 6px; width: 74px; flex-shrink: 0;
+    cursor: pointer; border: 0; background: transparent; color: var(--text-1);
+    transition: transform 0.15s ease;
+  }
+  .dev-item:hover { transform: translateY(-2px); }
+  .dev-circle {
+    width: 56px; height: 56px; border-radius: 50%; position: relative;
+    display: grid; place-items: center; color: #fff;
+    background: linear-gradient(145deg, #429bff, #1a6fe0);
+    box-shadow: 0 8px 18px rgba(47, 143, 255, 0.28);
+  }
+  .dev-circle.nearby {
+    background: linear-gradient(145deg, #22c997, #059669);
+    box-shadow: 0 8px 18px rgba(16, 185, 129, 0.24);
+  }
+  .dev-circle.code-btn {
+    background: var(--bg-elevated); color: var(--beam); box-shadow: none;
+  }
+  .dev-item.selected .dev-circle {
+    box-shadow: 0 0 0 3px var(--bg-rail), 0 0 0 5.5px var(--gold), 0 8px 20px rgba(255, 212, 71, 0.26);
+  }
+  .check-pill {
+    position: absolute; right: -2px; bottom: -2px; width: 21px; height: 21px; border-radius: 50%;
+    background: var(--gold); color: #151209; border: 2.5px solid var(--bg-rail);
+    display: grid; place-items: center; font-size: 11px; font-weight: 900;
+  }
+  .dev-name { font-size: 12px; font-weight: 650; max-width: 74px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .dev-tag { font-size: 10px; font-weight: 650; color: var(--text-2); margin-top: -4px; }
+  .dev-tag.circle { color: var(--beam); }
+  .ghost-slot { width: 56px; height: 56px; border-radius: 50%; background: var(--slot-ghost); flex-shrink: 0; }
+
+  /* Lower Feed (Extra bottom padding so transparent floating v2.0.4 bar sits cleanly over it) */
+  .feed-zone {
+    flex: 1; min-height: 0; background: var(--bg-feed); padding: 18px 18px 146px;
+    display: flex; flex-direction: column; overflow-y: auto; position: relative;
+  }
+  .feed-title-row { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; }
+  .feed-title { font-size: 12px; font-weight: 700; color: var(--text-3); text-transform: uppercase; letter-spacing: 0.05em; }
+  .feed-link { border: 0; background: transparent; color: var(--beam); font-size: 12px; font-weight: 650; cursor: pointer; }
+
+  /* Empty State: Pure Floating Beam Mascot (NO squircle border!) */
+  .empty-box {
+    margin: auto; text-align: center; max-width: 240px; display: flex; flex-direction: column; align-items: center; gap: 7px;
+  }
+  .mascot-bare {
+    display: inline-flex; align-items: center; justify-content: center; margin-bottom: 4px;
+    filter: drop-shadow(0 10px 22px rgba(255, 212, 71, 0.34));
+    animation: floatMascot 3.2s ease-in-out infinite;
+  }
+  @keyframes floatMascot { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-5px); } }
+  .empty-box h3 { font-size: 16px; font-weight: 750; }
+  .empty-box p { font-size: 12.5px; color: var(--text-2); line-height: 1.4; }
+
+  /* Clean Inline Multi-Send Strip (No chunky blue slab!) */
+  .multi-inline {
+    display: flex; align-items: center; justify-content: space-between; gap: 10px;
+    padding: 8px 8px 8px 16px; border-radius: 999px; margin-bottom: 14px;
+    background: var(--bg-lift); box-shadow: var(--ambient);
+  }
+  .multi-inline span { font-size: 12.5px; font-weight: 650; color: var(--text-1); }
+  .multi-inline button {
+    border: 0; background: var(--beam); color: #fff; font-size: 12px; font-weight: 700;
+    padding: 6px 15px; border-radius: 999px; cursor: pointer;
+  }
+
+  /* Borderless Staging Section with Swipeable + Tap-to-Preview Cards */
+  .staging-section {
+    background: var(--bg-lift); border-radius: 18px; padding: 13px; margin-bottom: 16px;
+    box-shadow: var(--ambient); transition: background 0.16s ease;
+  }
+  .staging-section:hover { background: var(--bg-hover); }
+  .staging-top { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; }
+  .staging-top strong { font-size: 13px; display: flex; align-items: center; gap: 7px; }
+  .staging-top .pill { font-size: 10.5px; padding: 2px 8px; border-radius: 999px; background: var(--gold-soft); color: var(--gold); font-weight: 700; }
+  .preview-strip {
+    display: flex; gap: 10px; overflow-x: auto; padding-bottom: 4px;
+    scroll-snap-type: x proximity; -webkit-overflow-scrolling: touch; cursor: grab;
+    scrollbar-width: none;
+  }
+  .preview-strip::-webkit-scrollbar { display: none; }
+  .preview-card {
+    width: 112px; flex-shrink: 0; scroll-snap-align: start; background: var(--bg-elevated);
+    border-radius: 13px; overflow: hidden; display: flex; flex-direction: column; position: relative;
+    box-shadow: 0 6px 16px rgba(0, 0, 0, 0.22); cursor: pointer;
+    transition: transform 0.15s ease;
+  }
+  .preview-card:hover { transform: translateY(-2px); }
+  /* Tap-to-Preview Lightbox inside frame */
+  .file-lightbox {
+    position: absolute; inset: 0; z-index: 30; background: rgba(7, 9, 15, 0.90);
+    backdrop-filter: blur(14px); display: flex; flex-direction: column; padding: 16px; gap: 12px;
+  }
+  .lb-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+  .lb-head strong { font-size: 14px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .lb-close { border: 0; width: 32px; height: 32px; border-radius: 50%; background: rgba(255,255,255,0.12); color: #fff; font-size: 15px; cursor: pointer; }
+  .lb-body { flex: 1; display: grid; place-items: center; overflow: hidden; border-radius: 16px; background: rgba(255,255,255,0.04); }
+  .lb-body img { max-width: 100%; max-height: 100%; object-fit: contain; border-radius: 12px; }
+  .lb-meta { font-size: 12px; color: var(--text-2); text-align: center; }
+  .preview-visual { height: 74px; width: 100%; position: relative; overflow: hidden; display: grid; place-items: center; }
+  .preview-visual img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .preview-rm {
+    position: absolute; top: 5px; right: 5px; width: 20px; height: 20px; border-radius: 50%;
+    border: 0; background: rgba(10, 12, 18, 0.72); color: #fff; font-size: 11px; font-weight: 700; cursor: pointer;
+    display: grid; place-items: center;
+  }
+  .preview-badge {
+    position: absolute; left: 6px; bottom: 5px; font-size: 9px; font-weight: 800;
+    padding: 2px 5px; border-radius: 5px; background: rgba(10, 12, 18, 0.75); color: #fff;
+  }
+  .preview-info { padding: 6px 8px; }
+  .preview-name { font-size: 11px; font-weight: 650; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .preview-size { font-size: 10px; color: var(--text-2); margin-top: 1px; }
+  .staging-foot { margin-top: 9px; display: flex; align-items: center; justify-content: space-between; font-size: 11.5px; color: var(--text-2); }
+
+  /* Borderless Beam Transfer Rows (Separation by soft tonal lift + hover, zero borders!) */
+  .tx-list { display: flex; flex-direction: column; gap: 10px; }
+  .tx-row {
+    background: var(--bg-lift); border-radius: 18px; padding: 13px 14px;
+    display: flex; flex-direction: column; gap: 10px;
+    box-shadow: var(--ambient); transition: background 0.16s ease, transform 0.16s ease;
+  }
+  .tx-row:hover { background: var(--bg-hover); transform: translateY(-1px); }
+  .tx-top { display: flex; align-items: center; gap: 11px; }
+  .tx-avatar {
+    width: 38px; height: 38px; border-radius: 12px; background: var(--beam-soft); color: var(--beam);
+    display: grid; place-items: center; flex-shrink: 0;
+  }
+  .tx-avatar.done { background: var(--nearby-soft); color: var(--nearby); }
+  .tx-info { flex: 1; min-width: 0; }
+  .tx-title { font-size: 13.5px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .tx-detail { font-size: 11.5px; color: var(--text-2); margin-top: 2px; }
+  .beam-track-wrap { position: relative; height: 10px; display: flex; align-items: center; }
+  .beam-track { width: 100%; height: 7px; border-radius: 999px; background: var(--bg-elevated); overflow: hidden; }
+  .beam-fill {
+    height: 100%; border-radius: 999px;
+    background: linear-gradient(90deg, #1d74e8, #38a8ff, #7cd4ff);
+    box-shadow: 0 0 14px rgba(56, 168, 255, 0.55);
+  }
+  .beam-head-bolt { position: absolute; top: 50%; transform: translate(-50%, -50%); filter: drop-shadow(0 0 6px rgba(255, 212, 71, 0.8)); }
+  .tx-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .tx-nums { display: flex; align-items: center; gap: 8px; font-size: 11.5px; color: var(--text-2); font-variant-numeric: tabular-nums; flex-wrap: wrap; }
+  .tx-pct { font-size: 13px; font-weight: 800; color: var(--text-1); }
+  .route-badge { font-size: 10px; font-weight: 700; padding: 2px 7px; border-radius: 999px; background: var(--beam-soft); color: var(--beam); }
+  .route-badge.lan { background: var(--nearby-soft); color: var(--nearby); }
+  .tx-btns { display: flex; align-items: center; gap: 6px; }
+  .mini-round {
+    width: 30px; height: 30px; border-radius: 50%; border: 0;
+    background: var(--bg-elevated); color: var(--text-1); display: grid; place-items: center; cursor: pointer;
+  }
+
+  /* TRANSPARENT FLOATING v2.0.4 Swipeable Bottom Action Bar */
+  .home-panel {
+    position: absolute; left: 0; right: 0; bottom: 0; z-index: 12;
+    background: var(--fade-bottom);
+    padding: 18px 16px 14px; display: flex; flex-direction: column; align-items: center;
+    pointer-events: none;
+  }
+  .panel-inner { width: 100%; max-width: 500px; display: flex; flex-direction: column; gap: 9px; pointer-events: auto; }
+  .hp-handle { border: 0; background: transparent; width: 100%; height: 22px; cursor: grab; display: flex; align-items: center; justify-content: center; }
+  .hp-handle span { width: 44px; height: 4.5px; border-radius: 999px; background: rgba(148, 163, 184, 0.45); transition: 0.15s; }
+  .hp-handle:hover span { width: 56px; background: var(--text-2); }
+  .hp-row1 { display: flex; align-items: center; gap: 10px; }
+  .hp-main-btn {
+    flex: 1; height: 48px; border-radius: 999px; border: 0;
+    background: linear-gradient(135deg, #3495ff, #1a6fe0); color: #fff;
+    font-size: 14px; font-weight: 700; cursor: pointer;
+    display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+    box-shadow: 0 10px 26px rgba(26, 111, 224, 0.36); white-space: nowrap;
+  }
+  .hp-round {
+    width: 48px; height: 48px; border-radius: 50%; border: 0;
+    background: rgba(28, 34, 49, 0.82); backdrop-filter: blur(14px); color: #fff; flex-shrink: 0;
+    display: grid; place-items: center; cursor: pointer;
+    box-shadow: 0 8px 20px rgba(0, 0, 0, 0.30); transition: transform 0.14s ease;
+  }
+  [data-theme="light"] .hp-round, [data-theme="light"] .hp-sec-btn {
+    background: rgba(255, 255, 255, 0.88); color: var(--text-1); box-shadow: 0 6px 18px rgba(15, 23, 42, 0.10);
+  }
+  .hp-round:hover { transform: translateY(-2px); }
+  .hp-row2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+  .hp-sec-btn {
+    height: 42px; border-radius: 999px; border: 0;
+    background: rgba(28, 34, 49, 0.82); backdrop-filter: blur(14px); color: #fff;
+    font-size: 13px; font-weight: 650; cursor: pointer;
+    display: inline-flex; align-items: center; justify-content: center; gap: 7px;
+    box-shadow: 0 8px 20px rgba(0, 0, 0, 0.26); transition: transform 0.14s ease;
+  }
+  .hp-sec-btn:hover { transform: translateY(-1px); }
+  .home-panel.collapsed { background: transparent; padding-top: 0; }
+  .home-panel.collapsed .hp-row1, .home-panel.collapsed .hp-row2 { display: none; }
+
+  /* Splash Screen */
+  .splash-screen { flex: 1; background: #2f8fff; display: grid; place-items: center; position: relative; }
+  .splash-ring { width: 192px; height: 192px; border-radius: 50%; border: 1.5px dashed rgba(255,255,255,0.35); display: grid; place-items: center; }
+  .splash-note { position: absolute; bottom: 26px; left: 20px; right: 20px; text-align: center; font-size: 12px; font-weight: 600; color: rgba(255,255,255,0.88); }
+
+  /* Borderless Settings with Hover Lift & Beam Mascot Identity */
+  .settings-view { flex: 1; background: var(--bg-feed); display: flex; flex-direction: column; overflow: hidden; }
+  .set-head { padding: 14px 18px 10px; display: flex; align-items: center; gap: 10px; background: var(--bg-rail); }
+  .set-head h2 { font-size: 18px; font-weight: 750; }
+  .set-shell { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
+  .set-tabs {
+    display: grid; grid-template-columns: repeat(5, 1fr); gap: 4px;
+    padding: 6px 10px 10px; background: var(--bg-rail); box-shadow: 0 8px 22px rgba(0,0,0,0.14);
+    position: relative; z-index: 2; flex-shrink: 0;
+  }
+  .set-tab {
+    border: 0; background: transparent; color: var(--text-2);
+    font-size: 10.5px; font-weight: 650; padding: 7px 2px; border-radius: 11px; cursor: pointer;
+    display: flex; flex-direction: column; align-items: center; gap: 4px; white-space: nowrap; transition: 0.15s;
+  }
+  .set-tab:hover { background: var(--bg-lift); color: var(--text-1); }
+  .set-tab.active { background: var(--beam-soft); color: var(--beam); }
+  .set-tab svg { width: 17px; height: 17px; }
+  .device-frame.tablet .set-shell, .device-frame.desktop .set-shell { flex-direction: row; }
+  .device-frame.tablet .set-tabs, .device-frame.desktop .set-tabs {
+    display: flex; flex-direction: column; width: 220px; padding: 14px 12px; gap: 4px;
+    box-shadow: 8px 0 24px rgba(0,0,0,0.12);
+  }
+  .device-frame.tablet .set-tab, .device-frame.desktop .set-tab {
+    flex-direction: row; justify-content: flex-start; gap: 10px; padding: 10px 12px; font-size: 13px;
+  }
+  .pager-body { flex: 1; overflow-y: auto; padding: 16px 18px 28px; max-width: 680px; width: 100%; margin: 0 auto; }
+  .identity-strip {
+    display: flex; align-items: center; gap: 13px; padding: 12px 14px; border-radius: 18px;
+    background: var(--bg-lift); box-shadow: var(--ambient); margin-bottom: 16px;
+  }
+  .id-mascot { display: grid; place-items: center; flex-shrink: 0; filter: drop-shadow(0 6px 14px rgba(255, 212, 71, 0.35)); }
+  .id-meta { flex: 1; min-width: 0; }
+  .id-meta h3 { font-size: 15.5px; font-weight: 750; }
+  .id-meta p { font-size: 11.5px; color: var(--text-2); margin-top: 2px; }
+  .id-bolt-btn {
+    width: 34px; height: 34px; border-radius: 999px; border: 0; background: var(--gold-soft); color: var(--gold);
+    display: grid; place-items: center; cursor: pointer; font-weight: 800;
+  }
+  /* Borderless Settings Rows — separated purely by space & hover highlight */
+  .set-row {
+    display: flex; align-items: center; justify-content: space-between; padding: 12px 12px;
+    border-radius: 14px; gap: 12px; transition: background 0.15s ease; cursor: pointer;
+  }
+  .set-row:hover { background: var(--bg-hover); }
+  .set-row-left { display: flex; align-items: center; gap: 12px; }
+  .set-icon { width: 34px; height: 34px; border-radius: 11px; background: var(--beam-soft); color: var(--beam); display: grid; place-items: center; }
+  .set-row h4 { font-size: 13.5px; font-weight: 650; }
+  .set-row p { font-size: 11.5px; color: var(--text-2); margin-top: 2px; }
+  .toggle-on { width: 42px; height: 24px; border-radius: 999px; background: var(--beam); position: relative; flex-shrink: 0; }
+  .toggle-on::after { content: ""; position: absolute; right: 3px; top: 3px; width: 18px; height: 18px; border-radius: 50%; background: #fff; }
+</style>
+</head>
+<body>
+  <div class="studio-bar">
+    <div class="studio-title">
+      <span>Beam v2.1 Draft 1</span>
+      <span class="tag">Borderless Minimal · Floating Transparent v2.0.4 Bar</span>
+    </div>
+    <div class="controls">
+      <div class="seg" id="vp-seg">
+        <button class="active" onclick="setVP('phone', this)">Phone</button>
+        <button onclick="setVP('tablet', this)">Tablet</button>
+        <button onclick="setVP('desktop', this)">Desktop</button>
+      </div>
+      <div class="seg" id="state-seg">
+        <button class="active" onclick="setState('empty', this)">Empty</button>
+        <button onclick="setState('staging', this)">Staging Previews</button>
+        <button onclick="setState('multi', this)">Multi-Send</button>
+        <button onclick="setState('progress', this)">Beam Progress</button>
+        <button onclick="setState('splash', this)">Splash</button>
+        <button onclick="setState('settings', this)">Settings</button>
+      </div>
+      <div class="seg">
+        <button class="active" onclick="setTheme('dark', this)">Dark</button>
+        <button onclick="setTheme('light', this)">Light</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="stage-wrap">
+    <div class="device-frame" id="frame"></div>
+  </div>
+
+<script>
+const BOLT_SVG = (size) => `
+  <svg width="${size}" height="${size}" viewBox="8 0 44 50" shape-rendering="crispEdges">
+    <path fill="#7a3010" d="M21 1h24v1h-24zM20 2h1v1h-1zM45 2h1v1h-1zM19 3h1v1h-1zM45 3h1v1h-1zM19 4h1v1h-1zM45 4h2v1h-2zM19 5h1v1h-1zM44 5h1v1h-1zM47 5h1v1h-1zM18 6h1v1h-1zM44 6h1v1h-1zM47 6h1v1h-1zM18 7h1v1h-1zM43 7h1v1h-1zM47 7h1v1h-1zM17 8h1v1h-1zM42 8h1v1h-1zM46 8h1v1h-1zM17 9h1v1h-1zM24 9h2v1h-2zM34 9h2v1h-2zM42 9h1v1h-1zM45 9h1v1h-1zM17 10h1v1h-1zM23 10h1v1h-1zM25 10h2v1h-2zM33 10h1v1h-1zM35 10h2v1h-2zM41 10h1v1h-1zM45 10h1v1h-1zM16 11h1v1h-1zM23 11h4v1h-4zM33 11h4v1h-4zM41 11h1v1h-1zM44 11h1v1h-1zM16 12h1v1h-1zM23 12h4v1h-4zM33 12h4v1h-4zM40 12h1v1h-1zM44 12h1v1h-1zM15 13h1v1h-1zM24 13h2v1h-2zM34 13h2v1h-2zM39 13h1v1h-1zM43 13h1v1h-1zM15 14h1v1h-1zM39 14h1v1h-1zM42 14h1v1h-1zM15 15h1v1h-1zM38 15h1v1h-1zM42 15h1v1h-1zM14 16h1v1h-1zM28 16h1v1h-1zM31 16h1v1h-1zM38 16h1v1h-1zM41 16h1v1h-1zM14 17h1v1h-1zM29 17h2v1h-2zM38 17h1v1h-1zM41 17h1v1h-1zM14 18h1v1h-1zM38 18h7v1h-7zM13 19h1v1h-1zM45 19h1v1h-1zM13 20h1v1h-1zM46 20h1v1h-1zM12 21h1v1h-1zM45 21h3v1h-3zM12 22h1v1h-1zM44 22h1v1h-1zM12 23h1v1h-1zM44 23h1v1h-1zM11 24h1v1h-1zM43 24h1v1h-1zM47 24h1v1h-1zM11 25h1v1h-1zM42 25h1v1h-1zM46 25h1v1h-1zM11 26h1v1h-1zM41 26h1v1h-1zM45 26h1v1h-1zM12 27h1v1h-1zM40 27h1v1h-1zM44 27h1v1h-1zM13 28h11v1h-11zM39 28h1v1h-1zM44 28h1v1h-1zM13 29h1v1h-1zM24 29h1v1h-1zM38 29h1v1h-1zM43 29h1v1h-1zM13 30h1v1h-1zM24 30h1v1h-1zM37 30h1v1h-1zM42 30h1v1h-1zM14 31h11v1h-11zM37 31h1v1h-1zM41 31h1v1h-1zM24 32h1v1h-1zM36 32h1v1h-1zM40 32h1v1h-1zM24 33h1v1h-1zM35 33h1v1h-1zM39 33h1v1h-1zM23 34h1v1h-1zM34 34h1v1h-1zM38 34h1v1h-1zM23 35h1v1h-1zM33 35h1v1h-1zM37 35h1v1h-1zM23 36h1v1h-1zM32 36h1v1h-1zM37 36h1v1h-1zM22 37h1v1h-1zM31 37h1v1h-1zM36 37h1v1h-1zM22 38h1v1h-1zM30 38h1v1h-1zM35 38h1v1h-1zM22 39h1v1h-1zM29 39h1v1h-1zM34 39h1v1h-1zM22 40h1v1h-1zM29 40h1v1h-1zM33 40h1v1h-1zM21 41h1v1h-1zM28 41h1v1h-1zM32 41h1v1h-1zM21 42h1v1h-1zM27 42h1v1h-1zM31 42h1v1h-1zM21 43h1v1h-1zM26 43h1v1h-1zM30 43h1v1h-1zM21 44h1v1h-1zM25 44h1v1h-1zM29 44h1v1h-1zM21 45h1v1h-1zM24 45h1v1h-1zM29 45h1v1h-1zM21 46h1v1h-1zM23 46h1v1h-1zM28 46h1v1h-1zM22 47h1v1h-1zM27 47h1v1h-1z"/>
+    <path fill="#ffd93b" d="M21 3h23v1h-23zM21 4h23v1h-23zM21 5h22v1h-22zM20 6h22v1h-22zM20 7h22v1h-22zM19 8h22v1h-22zM19 9h22v1h-22zM19 10h21v1h-21zM18 11h21v1h-21zM18 12h21v1h-21zM17 13h21v1h-21zM17 14h21v1h-21zM17 15h21v1h-21zM16 16h22v1h-22zM16 17h22v1h-22zM16 18h22v1h-22zM15 19h23v1h-23zM15 20h29v1h-29zM14 21h30v1h-30zM14 22h29v1h-29zM14 23h28v1h-28zM13 24h28v1h-28zM13 25h27v1h-27zM24 26h15v1h-15zM25 27h13v1h-13zM25 28h12v1h-12zM26 29h11v1h-11zM26 30h10v1h-10zM26 31h9v1h-9zM26 32h8v1h-8zM26 33h7v1h-7zM25 34h7v1h-7zM25 35h6v1h-6zM25 36h5v1h-5zM24 37h5v1h-5zM24 38h4v1h-4zM24 39h4v1h-4zM24 40h3v1h-3zM23 41h3v1h-3zM23 42h2v1h-2zM23 43h1v1h-1z"/>
+    <path fill="#7a3010" d="M24 10h2v3h-2zM34 10h2v3h-2zM29 16h2v2h-2z"/>
+    <path fill="#ffffff" d="M24 10h1v1h-1zM34 10h1v1h-1z"/>
+    <path fill="#ff9a6b" d="M21 14h3v1h-3zM36 14h3v1h-3z"/>
+  </svg>`;
+
+const ICON = {
+  phone: `<svg width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><rect x="7" y="2" width="10" height="20" rx="2.5"/><line x1="11" y1="18" x2="13" y2="18"/></svg>`,
+  tablet: `<svg width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><rect x="4" y="3" width="16" height="18" rx="2.5"/><line x1="11" y1="17.5" x2="13" y2="17.5"/></svg>`,
+  desktop: `<svg width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><rect x="2.5" y="4" width="19" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg>`,
+  code: `<svg width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><path d="M14 14h3v3h-3zM19 19h2v2h-2z"/></svg>`,
+  devices: `<svg width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.9" viewBox="0 0 24 24"><rect x="2" y="5" width="13" height="10" rx="2"/><rect x="17" y="9" width="5" height="10" rx="1.2"/></svg>`,
+  history: `<svg width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.9" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>`,
+  gear: `<svg width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.9" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3h.1a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8v.1a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>`,
+  send: `<svg width="18" height="18" fill="currentColor" viewBox="0 0 24 24"><path d="M21.4 2.6a1 1 0 0 0-1.05-.22l-18 7a1 1 0 0 0 .08 1.88l7.3 2.43 2.43 7.3a1 1 0 0 0 .95.68h.06a1 1 0 0 0 .93-.64l7-18a1 1 0 0 0-.22-1.05z"/></svg>`,
+  folder: `<svg width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>`,
+  text: `<svg width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9" viewBox="0 0 24 24"><path d="M4 7V4h16v3M9 20h6M12 4v16"/></svg>`,
+  clip: `<svg width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9" viewBox="0 0 24 24"><rect x="8" y="2" width="8" height="4" rx="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/></svg>`,
+  scan: `<svg width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M3 7V5a2 2 0 0 1 2-2h2M17 3h2a2 2 0 0 1 2 2v2M21 17v2a2 2 0 0 1-2 2h-2M7 21H5a2 2 0 0 1-2-2v-2"/><line x1="7" y1="12" x2="17" y2="12"/></svg>`,
+  pause: `<svg width="14" height="14" fill="currentColor" viewBox="0 0 24 24"><rect x="6" y="4" width="4" height="16" rx="1"/><rect x="14" y="4" width="4" height="16" rx="1"/></svg>`,
+  x: `<svg width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.4" viewBox="0 0 24 24"><path d="M18 6L6 18M6 6l12 12"/></svg>`,
+  check: `<svg width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.4" viewBox="0 0 24 24"><path d="M5 13l4 4L19 7"/></svg>`,
+};
+
+let currentVP = 'phone';
+let currentState = 'empty';
+let settingsTabIdx = 0;
+let panelOpen = true;
+let previewFile = null;
+
+const STAGED_FILES = [
+  { id: 'img1', name: 'bright_room.jpg', size: '4.2 MB', kind: 'JPG', img: 'lofi-themes/04-bright-gamer.jpg?v=2' },
+  { id: 'pdf1', name: 'beam_v21_plan.pdf', size: '1.8 MB', kind: 'PDF', img: null },
+  { id: 'vid1', name: 'demo_clip.mp4', size: '12.4 MB', kind: '0:14', img: 'lofi-themes/01-sunset-retro.jpg', video: true },
+  { id: 'img2', name: 'lofi_girl.jpg', size: '3.9 MB', kind: 'JPG', img: 'lofi-themes/06-lofi-girl.jpg' },
+  { id: 'img3', name: 'midnight_desk.jpg', size: '3.1 MB', kind: 'JPG', img: 'lofi-themes/02-midnight-blinds.jpg?v=2' },
+];
+
+function openPreview(id) { previewFile = STAGED_FILES.find(x => x.id === id) || null; render(); }
+function closePreview() { previewFile = null; render(); }
+
+function setVP(vp, btn) {
+  currentVP = vp;
+  document.querySelectorAll('#vp-seg button').forEach(b => b.classList.remove('active'));
+  btn.classList.add('active');
+  document.getElementById('frame').className = 'device-frame ' + (vp === 'phone' ? '' : vp);
+  render();
+}
+function setState(st, btn) {
+  currentState = st;
+  document.querySelectorAll('#state-seg button').forEach(b => b.classList.remove('active'));
+  btn.classList.add('active');
+  render();
+}
+function setTheme(t, btn) {
+  document.documentElement.dataset.theme = t;
+  btn.parentElement.querySelectorAll('button').forEach(b => b.classList.remove('active'));
+  btn.classList.add('active');
+}
+function pickSettingsTab(i) { settingsTabIdx = i; render(); }
+function togglePanel() { panelOpen = !panelOpen; render(); }
+
+function stagingTrayHtml(titleText) {
+  const cards = STAGED_FILES.map(f => {
+    const visual = f.img
+      ? `<img src="${f.img}" alt="${f.name}" />${f.video ? '<div style="position:absolute;width:28px;height:28px;border-radius:50%;background:rgba(10,12,18,0.75);color:#fff;display:grid;place-items:center;font-size:11px;">▶</div>' : ''}`
+      : `<div style="width:52px;height:58px;border-radius:5px;background:#fff;padding:6px;display:flex;flex-direction:column;gap:4px;box-shadow:0 4px 10px rgba(0,0,0,0.35);"><div style="height:5px;width:70%;border-radius:2px;background:#2f8fff;"></div><div style="height:3px;width:100%;background:#cbd5e1;"></div><div style="height:3px;width:88%;background:#cbd5e1;"></div><div style="height:12px;width:100%;border-radius:3px;background:#e2e8f0;margin-top:auto;"></div></div>`;
+    return `
+      <div class="preview-card" onclick="openPreview('${f.id}')" title="Tap to preview ${f.name}">
+        <div class="preview-visual" style="${f.img ? '' : 'background:linear-gradient(145deg,#1e3a5f,#0f172a);padding:8px;'}">
+          ${visual}
+          <span class="preview-badge" style="${f.kind==='PDF'?'background:#2563eb':f.video?'background:#ea580c':''}">${f.kind}</span>
+          <button class="preview-rm" onclick="event.stopPropagation()">×</button>
+        </div>
+        <div class="preview-info">
+          <div class="preview-name">${f.name}</div>
+          <div class="preview-size">${f.size}</div>
+        </div>
+      </div>`;
+  }).join('');
+  return `
+    <div class="staging-section">
+      <div class="staging-top">
+        <strong>${BOLT_SVG(16)} ${titleText} <span class="pill">5 items · 25.4 MB</span></strong>
+        <button class="feed-link">Clear</button>
+      </div>
+      <div class="preview-strip">${cards}</div>
+      <div class="staging-foot">
+        <span>Swipe tray · Tap any file to preview</span>
+        <button class="feed-link">+ Add</button>
+      </div>
+    </div>`;
+}
+
+function render() {
+  const f = document.getElementById('frame');
+  if (currentState === 'splash') {
+    f.innerHTML = `
+      <div class="splash-screen">
+        <div class="splash-ring">${BOLT_SVG(112)}</div>
+        <div class="splash-note">Centered cleanly inside Android 12+ 192dp mask · Zero clipping · No text underneath</div>
+      </div>`;
+    return;
+  }
+  if (currentState === 'settings') {
+    const tabs = [
+      { short: 'General', full: 'General', icon: ICON.gear },
+      { short: 'Circle', full: 'Devices & Circle', icon: ICON.devices },
+      { short: 'Theme', full: 'Appearance', icon: ICON.check },
+      { short: 'Network', full: 'Network', icon: ICON.code },
+      { short: 'About', full: 'About', icon: ICON.history },
+    ];
+    const isWide = currentVP !== 'phone';
+    const pages = [
+      `
+        <div class="identity-strip">
+          <div class="id-mascot">${BOLT_SVG(36)}</div>
+          <div class="id-meta">
+            <h3>Kim's Flip5</h3>
+            <p>My Circle · Ready to beam</p>
+          </div>
+          <button class="id-bolt-btn" title="Save">⚡</button>
+        </div>
+        <div class="set-row"><div class="set-row-left"><div class="set-icon">${ICON.check}</div><div><h4>Always ready to receive</h4><p>Stay reachable for My Circle</p></div></div><div class="toggle-on"></div></div>
+        <div class="set-row"><div class="set-row-left"><div class="set-icon">${ICON.devices}</div><div><h4>Who can send to me</h4><p>My Circle · Auto-accept up to 250 MB</p></div></div></div>
+      `,
+      `
+        <div class="set-row"><div class="set-row-left"><div class="set-icon">${ICON.tablet}</div><div><h4>Kim's S9 FE</h4><p>My Circle · Auto-accept on</p></div></div><span style="color:var(--nearby);font-size:12px;font-weight:700">Online</span></div>
+        <div class="set-row"><div class="set-row-left"><div class="set-icon">${ICON.desktop}</div><div><h4>kimmain</h4><p>My Circle · Auto-accept on</p></div></div><span style="color:var(--nearby);font-size:12px;font-weight:700">Online</span></div>
+      `,
+      `
+        <div class="set-row"><div class="set-row-left"><div class="set-icon">${ICON.gear}</div><div><h4>Home style</h4><p>Compact · Lofi Room (6 themes)</p></div></div></div>
+        <div class="set-row"><div class="set-row-left"><div class="set-icon">${ICON.check}</div><div><h4>Sounds</h4><p>Soft · device-detected audio removed</p></div></div></div>
+      `,
+      `
+        <div class="set-row"><div class="set-row-left"><div class="set-icon">${ICON.devices}</div><div><h4>Find nearby devices</h4><p>LAN mDNS + UDP beacon active</p></div></div><div class="toggle-on"></div></div>
+        <div class="set-row"><div class="set-row-left"><div class="set-icon">${ICON.code}</div><div><h4>Relay servers</h4><p>Public n0 relays (E2EE)</p></div></div></div>
+      `,
+      `
+        <div class="identity-strip">
+          <div class="id-mascot">${BOLT_SVG(36)}</div>
+          <div class="id-meta">
+            <h3>Beam v2.1.0</h3>
+            <p>Up to date · By Nhako</p>
+          </div>
+          <span style="color:var(--beam);font-size:12px;font-weight:750">Check</span>
+        </div>
+        <div class="set-row"><div class="set-row-left"><div class="set-icon">${ICON.history}</div><div><h4>Copy diagnostics</h4><p>Include network transition log</p></div></div></div>
+      `,
+    ];
+    f.innerHTML = `
+      <div class="settings-view">
+        <div class="set-head">
+          <button class="icon-btn" onclick="setState('empty', document.querySelector('#state-seg button'))">←</button>
+          <h2>Settings</h2>
+        </div>
+        <div class="set-shell">
+          <div class="set-tabs">
+            ${tabs.map((t, i) => `<button class="set-tab ${i === settingsTabIdx ? 'active' : ''}" onclick="pickSettingsTab(${i})">${t.icon}<span>${isWide ? t.full : t.short}</span></button>`).join('')}
+          </div>
+          <div class="pager-body">
+            ${pages[settingsTabIdx]}
+          </div>
+        </div>
+      </div>`;
+    return;
+  }
+
+  const isMulti = currentState === 'multi';
+  const ghostCount = currentVP === 'phone' ? 1 : currentVP === 'tablet' ? 6 : 8;
+  const ghosts = Array.from({length: ghostCount}, () => `<div class="ghost-slot"></div>`).join('');
+
+  let lowerHtml = '';
+  if (currentState === 'empty') {
+    lowerHtml = `
+      <div class="feed-title-row"><span class="feed-title">Transfers</span></div>
+      <div class="empty-box">
+        <div class="mascot-bare">${BOLT_SVG(52)}</div>
+        <h3>Ready to receive</h3>
+        <p>Tap a device above or drop files.</p>
+      </div>`;
+  } else if (currentState === 'staging') {
+    lowerHtml = `
+      ${stagingTrayHtml('Ready to send')}
+      <div class="feed-title-row"><span class="feed-title">Recent</span><button class="feed-link">History</button></div>
+      <div class="tx-list">
+        <div class="tx-row">
+          <div class="tx-top">
+            <div class="tx-avatar done">${BOLT_SVG(22)}</div>
+            <div class="tx-info">
+              <div class="tx-title">Received from Kim's S9 FE</div>
+              <div class="tx-detail">design_notes.zip · 42 MB</div>
+            </div>
+            <button class="feed-link">Open</button>
+          </div>
+        </div>
+      </div>`;
+  } else if (currentState === 'multi') {
+    lowerHtml = `
+      <div class="multi-inline">
+        <span>2 selected</span>
+        <button>Send</button>
+      </div>
+      ${stagingTrayHtml('Ready to send')}`;
+  } else if (currentState === 'progress') {
+    lowerHtml = `
+      <div class="feed-title-row"><span class="feed-title">Active Beams</span><button class="feed-link">Pause all</button></div>
+      <div class="tx-list">
+        <div class="tx-row">
+          <div class="tx-top">
+            <div class="tx-avatar">${ICON.tablet}</div>
+            <div class="tx-info">
+              <div class="tx-title">Sending to Kim's S9 FE</div>
+              <div class="tx-detail">3 files · 128 MB</div>
+            </div>
+          </div>
+          <div class="beam-track-wrap">
+            <div class="beam-track"><div class="beam-fill" style="width:66%"></div></div>
+            <span class="beam-head-bolt" style="left:66%">${BOLT_SVG(16)}</span>
+          </div>
+          <div class="tx-foot">
+            <div class="tx-nums">
+              <span class="tx-pct">66%</span>
+              <span>48.2 MB/s</span>
+              <span>2s left</span>
+              <span class="route-badge lan">My Circle · LAN</span>
+            </div>
+            <div class="tx-btns">
+              <button class="mini-round" title="Pause">${ICON.pause}</button>
+              <button class="mini-round" title="Cancel">${ICON.x}</button>
+            </div>
+          </div>
+        </div>
+        <div class="tx-row">
+          <div class="tx-top">
+            <div class="tx-avatar">${ICON.desktop}</div>
+            <div class="tx-info">
+              <div class="tx-title">Sending to kimmain</div>
+              <div class="tx-detail">3 files · 128 MB</div>
+            </div>
+          </div>
+          <div class="beam-track-wrap">
+            <div class="beam-track"><div class="beam-fill" style="width:34%"></div></div>
+            <span class="beam-head-bolt" style="left:34%">${BOLT_SVG(16)}</span>
+          </div>
+          <div class="tx-foot">
+            <div class="tx-nums">
+              <span class="tx-pct">34%</span>
+              <span>11.4 MB/s</span>
+              <span>9s left</span>
+              <span class="route-badge">My Circle · Relay</span>
+            </div>
+            <div class="tx-btns">
+              <button class="mini-round" title="Pause">${ICON.pause}</button>
+              <button class="mini-round" title="Cancel">${ICON.x}</button>
+            </div>
+          </div>
+        </div>
+      </div>`;
+  }
+
+  f.innerHTML = `
+    <div class="app-header">
+      <div class="brand-lockup">
+        <div style="width:32px;height:32px;border-radius:9px;background:linear-gradient(145deg,#54a3ff,#1e62eb);display:grid;place-items:center;">${BOLT_SVG(21)}</div>
+        <span class="brand-name">Beam</span>
+      </div>
+      <div class="header-actions">
+        <button class="icon-btn" title="Devices">${ICON.devices}</button>
+        <button class="icon-btn" title="History">${ICON.history}</button>
+        <button class="icon-btn" title="Settings" onclick="setState('settings', document.querySelectorAll('#state-seg button')[5])">${ICON.gear}</button>
+      </div>
+    </div>
+
+    <div class="rail-zone">
+      <div class="rail-head">
+        <span class="rail-label">Send directly</span>
+        <button class="select-btn ${isMulti ? 'active' : ''}">${isMulti ? 'Done' : 'Select'}</button>
+      </div>
+      <div class="device-rail">
+        <button class="dev-item ${isMulti ? 'selected' : ''}">
+          <div class="dev-circle">${ICON.tablet}${isMulti ? '<span class="check-pill">✓</span>' : ''}</div>
+          <span class="dev-name">Kim's S9 FE</span>
+          <span class="dev-tag circle">My Circle</span>
+        </button>
+        <button class="dev-item ${isMulti ? 'selected' : ''}">
+          <div class="dev-circle">${ICON.desktop}${isMulti ? '<span class="check-pill">✓</span>' : ''}</div>
+          <span class="dev-name">kimmain</span>
+          <span class="dev-tag circle">My Circle</span>
+        </button>
+        <button class="dev-item">
+          <div class="dev-circle nearby">${ICON.phone}</div>
+          <span class="dev-name">Studio PC</span>
+          <span class="dev-tag">Nearby</span>
+        </button>
+        <button class="dev-item">
+          <div class="dev-circle code-btn">${ICON.code}</div>
+          <span class="dev-name">Use code</span>
+          <span class="dev-tag">Pair / Link</span>
+        </button>
+        ${ghosts}
+      </div>
+    </div>
+
+    <div class="feed-zone">${lowerHtml}</div>
+
+    <div class="home-panel ${panelOpen ? '' : 'collapsed'}">
+      <div class="panel-inner">
+        <button class="hp-handle" onclick="togglePanel()" title="Swipe or tap to hide/show"><span></span></button>
+        <div class="hp-row1">
+          <button class="hp-main-btn">${ICON.send}<span>Send files</span></button>
+          <button class="hp-round" title="Folder">${ICON.folder}</button>
+          <button class="hp-round" title="Text">${ICON.text}</button>
+          <button class="hp-round" title="Clipboard">${ICON.clip}</button>
+        </div>
+        <div class="hp-row2">
+          <button class="hp-sec-btn">${ICON.code}<span>Your code</span></button>
+          <button class="hp-sec-btn">${ICON.scan}<span>Scan code</span></button>
+        </div>
+      </div>
+    </div>
+    ${previewFile ? `
+      <div class="file-lightbox" onclick="closePreview()">
+        <div class="lb-head" onclick="event.stopPropagation()">
+          <strong>${previewFile.name}</strong>
+          <button class="lb-close" onclick="closePreview()">×</button>
+        </div>
+        <div class="lb-body" onclick="event.stopPropagation()">
+          ${previewFile.img
+            ? `<img src="${previewFile.img}" alt="${previewFile.name}" />`
+            : `<div style="width:180px;height:230px;border-radius:12px;background:#fff;padding:18px;display:flex;flex-direction:column;gap:10px;color:#0f172a;"><strong style="font-size:13px;">Beam v2.1 Plan</strong><div style="height:6px;width:85%;background:#cbd5e1;border-radius:3px;"></div><div style="height:6px;width:100%;background:#e2e8f0;border-radius:3px;"></div><div style="height:6px;width:72%;background:#e2e8f0;border-radius:3px;"></div><div style="flex:1;background:#f1f5f9;border-radius:8px;margin-top:8px;"></div></div>`}
+        </div>
+        <div class="lb-meta">${previewFile.kind} · ${previewFile.size} · Tap outside to close</div>
+      </div>` : ''}`;
+}
+render();
+</script>
+</body>
+</html>

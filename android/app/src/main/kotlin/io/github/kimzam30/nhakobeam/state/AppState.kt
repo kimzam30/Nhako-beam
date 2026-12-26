@@ -445,7 +445,6 @@ class AppState(val engine: Engine, val prefs: Prefs, private val scope: Coroutin
         val now = System.currentTimeMillis()
         if (now < foundQuietUntil) return
         foundQuietUntil = now + 2000
-        sound(NhakoSound.Found)
         moments = moments.copy(found = now)
     }
 
@@ -856,6 +855,10 @@ class AppState(val engine: Engine, val prefs: Prefs, private val scope: Coroutin
     fun clearStaged() {
         staged = emptyList()
         stagedText = null
+    }
+
+    fun removeStaged(id: String) {
+        staged = staged.filterNot { it.id == id }
     }
 
     fun sendTo(deviceId: String, files: List<FileItem> = staged) {

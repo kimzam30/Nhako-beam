@@ -17,7 +17,13 @@ import androidx.compose.animation.scaleIn
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontWeight
+import io.github.kimzam30.nhakobeam.R
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -61,6 +67,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import io.github.kimzam30.nhakobeam.design.NhakoMotion
 import io.github.kimzam30.nhakobeam.design.NhakoRadius
 import io.github.kimzam30.nhakobeam.design.NhakoSpace
@@ -126,15 +133,9 @@ fun HomeScreen(app: AppState) {
     var panelOpen by rememberSaveable { mutableStateOf(true) }
     // Files or text waiting for a device: the buttons come back, so the next step is in reach.
     LaunchedEffect(app.hasStaged) { if (app.hasStaged) panelOpen = true }
-    LaunchedEffect(isSimple) {
-        if (!isSimple) {
-            selecting = false
-            selectedIdsList = emptyList()
-        }
-    }
 
     fun triggerPickFiles() {
-        if (isSimple && selecting && selectedIds.isNotEmpty()) {
+        if (selecting && selectedIds.isNotEmpty()) {
             app.pickTarget = null
             app.pickTargets = selectedIdsList
             selectedIdsList = emptyList()
@@ -144,7 +145,7 @@ fun HomeScreen(app: AppState) {
     }
 
     fun triggerPickFolder() {
-        if (isSimple && selecting && selectedIds.isNotEmpty()) {
+        if (selecting && selectedIds.isNotEmpty()) {
             app.pickTarget = null
             app.pickTargets = selectedIdsList
             selectedIdsList = emptyList()
@@ -154,7 +155,7 @@ fun HomeScreen(app: AppState) {
     }
 
     fun triggerChooseStaged() {
-        if (isSimple && selecting && selectedIds.isNotEmpty()) {
+        if (selecting && selectedIds.isNotEmpty()) {
             val targets = selectedIdsList
             selectedIdsList = emptyList()
             selecting = false
@@ -165,33 +166,76 @@ fun HomeScreen(app: AppState) {
     }
 
     androidx.compose.foundation.layout.BoxWithConstraints(
-        Modifier.fillMaxSize().background(if (isSimple) c.canvas else RoomNight),
+        Modifier
+            .fillMaxSize()
+            .background(if (isSimple) c.canvas else RoomNight)
+            .pointerInput(Unit) {
+                var accY = 0f
+                var accX = 0f
+                var decided = false
+                detectDragGestures(
+                    onDragStart = { accY = 0f; accX = 0f; decided = false },
+                    onDrag = { _, dragAmount ->
+                        accX += dragAmount.x
+                        accY += dragAmount.y
+                        if (!decided && (kotlin.math.abs(accY) > 28f || kotlin.math.abs(accX) > 28f)) {
+                            if (kotlin.math.abs(accY) > kotlin.math.abs(accX) * 1.25f) {
+                                panelOpen = accY < 0f
+                                decided = true
+                            } else {
+                                decided = true
+                            }
+                        }
+                    },
+                )
+            },
     ) {
         val restDevices = if (isSimple) {
-            SimpleStage(
+            emptyList()
+        } else {
+            val data = rememberRoomData()
+            val layout = app.roomLayout(data, maxWidth.value, maxHeight.value)
+            RoomStage(
                 app = app,
+                layout = layout,
+                data = data,
                 selecting = selecting,
                 onSelectingChange = { selecting = it },
                 selectedIds = selectedIds,
                 onSelectedIdsChange = { selectedIdsList = it.toList() },
                 onPick = ::pick,
             )
-            emptyList()
-        } else {
-            val data = rememberRoomData()
-            val layout = app.roomLayout(data, maxWidth.value, maxHeight.value)
-            RoomStage(app, layout, data, onPick = ::pick)
             layout.rest
         }
+        Column(Modifier.fillMaxSize()) {
+        val headerBg = if (!isSimple) Color.Transparent else if (Nhako.dark) c.canvas else c.surface
         Column(
-            Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.statusBars).padding(start = NhakoSpace.s5, end = NhakoSpace.s4, top = NhakoSpace.s3),
+            Modifier
+                .fillMaxWidth()
+                .background(headerBg)
+                .windowInsetsPadding(WindowInsets.statusBars)
+                .padding(start = NhakoSpace.s5, end = NhakoSpace.s4, top = NhakoSpace.s3, bottom = if (isSimple) NhakoSpace.s1 else 0.dp),
             verticalArrangement = Arrangement.spacedBy(NhakoSpace.s3),
         ) {
-            Row(verticalAlignment = Alignment.Top) {
-                Column(Modifier.weight(1f).padding(top = NhakoSpace.s1)) {
-                    StatusHeading(app.homeStatus, overDarkRoom = !isSimple)
-                    val subStyle = if (isSimple) NhakoType.callout.style(c.textSecondary) else NhakoType.callout.style(Color(0xFFC9D0DE)).copy(shadow = RoomTextShadow)
-                    BasicText(app.selfName.ifBlank { t("home.orb.you") }, Modifier.padding(start = 18.dp), style = subStyle)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(
+                    Modifier.weight(1f),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Image(
+                        painter = painterResource(R.drawable.beam_mascot),
+                        contentDescription = "Beam",
+                        modifier = Modifier.height(38.dp).width(30.dp),
+                    )
+                    BasicText(
+                        "Beam",
+                        style = NhakoType.title2.style(if (isSimple) c.textPrimary else Color.White).copy(
+                            fontSize = 22.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            shadow = if (isSimple) null else RoomTextShadow,
+                        ),
+                    )
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(NhakoSpace.s1)) {
                     RoundAction("devices", t("home.devices"), { app.sheet = Sheet.Devices }, size = 42.dp)
@@ -268,7 +312,7 @@ fun HomeScreen(app: AppState) {
                 )
             }
 
-            AnimatedVisibility(app.hasStaged, enter = slideInVertically(NhakoMotion.bouncy.spec()) { -it / 3 } + fadeIn(), exit = fadeOut()) {
+            AnimatedVisibility(!isSimple && app.hasStaged, enter = slideInVertically(NhakoMotion.bouncy.spec()) { -it / 3 } + fadeIn(), exit = fadeOut()) {
                 Row(
                     Modifier.fillMaxWidth().shadow(3.dp, RoundedCornerShape(NhakoRadius.lg)).clip(RoundedCornerShape(NhakoRadius.lg)).background(c.surface)
                         .padding(start = NhakoSpace.s4, end = NhakoSpace.s2, top = NhakoSpace.s3, bottom = NhakoSpace.s3),
@@ -287,6 +331,23 @@ fun HomeScreen(app: AppState) {
             }
 
         }
+        if (isSimple) {
+            SimpleStage(
+                app = app,
+                transfers = transfers,
+                selecting = selecting,
+                onSelectingChange = { selecting = it },
+                selectedIds = selectedIds,
+                onSelectedIdsChange = { selectedIdsList = it.toList() },
+                onPick = ::pick,
+                onSendSelected = {
+                    if (app.hasStaged) triggerChooseStaged() else triggerPickFiles()
+                },
+                onAddFiles = { app.platform.pickFiles() },
+                modifier = Modifier.weight(1f).fillMaxWidth(),
+            )
+        }
+        }
         HomePanel(
             app = app,
             others = restDevices,
@@ -298,7 +359,7 @@ fun HomeScreen(app: AppState) {
             onSendFolder = ::triggerPickFolder,
             onChooseStaged = ::triggerChooseStaged,
         ) {
-            if (nothingNearby && transfers.isEmpty()) {
+            if (!isSimple && nothingNearby && transfers.isEmpty()) {
                 // On mobile data nearby can't work, so say why and offer the way that does.
                 val noLan = !app.onLan && app.discovery != DiscoveryState.Offline
                 Column(
@@ -313,11 +374,13 @@ fun HomeScreen(app: AppState) {
                     }
                 }
             }
-            for (item in transfers) {
-                androidx.compose.runtime.key(item.key) {
-                    when (item) {
-                        is io.github.kimzam30.nhakobeam.state.ActivityItem.Group -> io.github.kimzam30.nhakobeam.ui.components.GroupCard(app, item.id, item.transfers)
-                        is io.github.kimzam30.nhakobeam.state.ActivityItem.One -> TransferCard(app, item.transfer, onDetails = { app.sheet = Sheet.TransferDetails(item.transfer.id) })
+            if (!isSimple) {
+                for (item in transfers) {
+                    androidx.compose.runtime.key(item.key) {
+                        when (item) {
+                            is io.github.kimzam30.nhakobeam.state.ActivityItem.Group -> io.github.kimzam30.nhakobeam.ui.components.GroupCard(app, item.id, item.transfers)
+                            is io.github.kimzam30.nhakobeam.state.ActivityItem.One -> TransferCard(app, item.transfer, onDetails = { app.sheet = Sheet.TransferDetails(item.transfer.id) })
+                        }
                     }
                 }
             }

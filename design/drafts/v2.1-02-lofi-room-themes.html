@@ -1,0 +1,740 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Beam v2.1 Draft 2: Lofi Rooms (Measured Room Items, Borderless Glow &amp; Beam Trophy)</title>
+<style>
+  :root {
+    --bg-page: #080a10;
+    --bg-card: #121622;
+    --bg-lift: rgba(255, 255, 255, 0.05);
+    --text-1: #f5f7fb;
+    --text-2: #9ca6bc;
+    --beam: #2f8fff;
+    --beam-soft: rgba(47, 143, 255, 0.18);
+    --gold: #ffd447;
+    --gold-soft: rgba(255, 212, 71, 0.18);
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
+  body { background: radial-gradient(circle at 20% 0%, #171d2f 0%, var(--bg-page) 55%); color: var(--text-1); min-height: 100vh; padding: 14px 18px 44px; }
+
+  .studio-bar {
+    max-width: 1380px; margin: 0 auto 14px; padding: 12px 16px;
+    background: rgba(18, 22, 34, 0.90); border-radius: 16px;
+    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.42);
+    backdrop-filter: blur(14px); display: flex; flex-direction: column; gap: 10px;
+    position: sticky; top: 8px; z-index: 40;
+  }
+  .bar-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; }
+  .studio-title { display: flex; align-items: center; gap: 10px; font-size: 14px; font-weight: 750; }
+  .studio-title .tag { font-size: 11px; font-weight: 650; padding: 3px 9px; border-radius: 999px; background: var(--gold-soft); color: var(--gold); }
+  .controls { display: flex; flex-wrap: wrap; gap: 7px; align-items: center; }
+  .seg { display: inline-flex; background: rgba(255,255,255,0.05); padding: 3px; border-radius: 10px; gap: 2px; }
+  .seg button {
+    border: 0; background: transparent; color: var(--text-2); font-size: 11.5px; font-weight: 650;
+    padding: 5px 10px; border-radius: 7px; cursor: pointer; transition: 0.15s; white-space: nowrap;
+  }
+  .seg button:hover { color: #fff; }
+  .seg button.active { background: var(--beam); color: #fff; }
+  .seg button.active-gold { background: var(--gold); color: #151209; }
+
+  .stage-wrap { display: flex; flex-direction: column; align-items: center; gap: 12px; }
+  .device-frame {
+    width: 390px; height: 785px; border-radius: 34px; overflow: hidden;
+    border: 6px solid #202430; background: #0a0c12;
+    box-shadow: 0 28px 80px rgba(0, 0, 0, 0.60);
+    display: flex; flex-direction: column; position: relative; transition: width 0.25s ease, height 0.25s ease;
+  }
+  .device-frame.tablet { width: min(960px, 95vw); height: 650px; border-radius: 26px; }
+  .device-frame.desktop { width: min(1120px, 95vw); height: 685px; border-radius: 16px; border: 0; }
+
+  .room-bg {
+    position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; display: block;
+    transition: filter 0.25s ease, transform 0.35s ease;
+  }
+  .room-bg.dimmed { filter: brightness(0.42) blur(3px); transform: scale(1.02); }
+  .room-vignette {
+    position: absolute; inset: 0; pointer-events: none; z-index: 2;
+    background: linear-gradient(180deg, rgba(8,10,16,0.52) 0%, rgba(8,10,16,0) 18%, rgba(8,10,16,0) 64%, rgba(8,10,16,0.82) 100%);
+  }
+
+  /* BORDERLESS ORGANIC ROOM ITEM HOTSPOTS (Zero squircle borders!) */
+  .room-item {
+    position: absolute; z-index: 6; cursor: pointer;
+    border: 0; background: transparent;
+    transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  /* Soft organic radial aura matching the item's exact measured shape (invisible at rest, luminous on hover/assign/select) */
+  .item-aura {
+    position: absolute; inset: -10%; border-radius: 50%; pointer-events: none;
+    background: radial-gradient(ellipse at center, rgba(255, 212, 71, 0.42) 0%, rgba(47, 143, 255, 0.18) 46%, transparent 72%);
+    opacity: 0; transition: opacity 0.22s ease, transform 0.22s ease;
+    filter: blur(4px);
+  }
+  .room-item:hover .item-aura { opacity: 1; transform: scale(1.06); }
+  .room-item.selected .item-aura {
+    opacity: 0.95;
+    background: radial-gradient(ellipse at center, rgba(255, 212, 71, 0.50) 0%, rgba(255, 196, 46, 0.18) 50%, transparent 74%);
+  }
+  .room-item.assign-idle .item-aura {
+    opacity: 0.45;
+    background: radial-gradient(ellipse at center, rgba(124, 192, 255, 0.34) 0%, transparent 70%);
+  }
+
+  /* Compact short floating pill anchored tightly to the measured item */
+  .item-tag {
+    position: absolute; left: 50%; transform: translateX(-50%);
+    bottom: -18px;
+    display: inline-flex; align-items: center; gap: 4px;
+    padding: 2.5px 7px 2.5px 5.5px; border-radius: 999px;
+    background: rgba(10, 13, 22, 0.82); backdrop-filter: blur(10px);
+    color: #fff; font-size: 10px; font-weight: 700; white-space: nowrap;
+    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.45);
+    transition: transform 0.16s ease, background 0.16s ease, color 0.16s ease, opacity 0.16s ease;
+  }
+  .room-item.tag-top .item-tag { bottom: auto; top: -20px; }
+  .item-tag svg { width: 11px; height: 11px; color: #7cc0ff; flex-shrink: 0; }
+  /* More thumb-friendly device pills on Phone screens */
+  .device-frame:not(.tablet):not(.desktop) .item-tag {
+    font-size: 12px;
+    padding: 5px 11px 5px 8px;
+    gap: 6px;
+    min-height: 28px;
+    bottom: -24px;
+  }
+  .device-frame:not(.tablet):not(.desktop) .room-item.tag-top .item-tag {
+    bottom: auto;
+    top: -28px;
+  }
+  .device-frame:not(.tablet):not(.desktop) .item-tag svg {
+    width: 14px;
+    height: 14px;
+  }
+  .room-item.unassigned .item-tag {
+    opacity: 0; pointer-events: none;
+    background: rgba(16, 22, 36, 0.84); color: #cdd6ea;
+  }
+  .room-item.unassigned:hover .item-tag,
+  .room-item.unassigned.assign-idle .item-tag {
+    opacity: 1;
+  }
+  .room-item:hover .item-tag,
+  .room-item.selected .item-tag {
+    background: var(--gold); color: #151209;
+    transform: translateX(-50%) scale(1.06);
+  }
+  .room-item:hover .item-tag svg,
+  .room-item.selected .item-tag svg { color: #151209; }
+  .item-check {
+    display: none; width: 14px; height: 14px; border-radius: 50%;
+    background: #151209; color: var(--gold); font-size: 9px; font-weight: 900;
+    align-items: center; justify-content: center;
+  }
+  .room-item.multi-on .item-check { display: inline-flex; }
+  .room-item.multi-on:not(.selected) .item-check { background: transparent; border: 1.5px solid rgba(255,255,255,0.55); color: transparent; }
+
+  /* Room Top Chrome */
+  .room-ui { position: relative; z-index: 15; flex: 1; display: flex; flex-direction: column; justify-content: space-between; pointer-events: none; }
+  .app-header { padding: 14px 16px 8px; display: flex; align-items: center; justify-content: space-between; pointer-events: auto; }
+  .brand-pill {
+    display: inline-flex; align-items: center; gap: 8px; padding: 5px 12px 5px 7px;
+    border-radius: 999px; background: rgba(11, 14, 22, 0.72);
+    backdrop-filter: blur(12px); font-size: 15px; font-weight: 750; color: #fff;
+    box-shadow: 0 6px 18px rgba(0, 0, 0, 0.30);
+  }
+  .header-right { display: flex; align-items: center; gap: 6px; }
+  .glass-btn {
+    height: 34px; padding: 0 12px; border-radius: 999px; border: 0;
+    background: rgba(11, 14, 22, 0.72); backdrop-filter: blur(12px); color: #fff;
+    font-size: 11.5px; font-weight: 700; cursor: pointer; display: inline-flex; align-items: center; gap: 5px;
+    box-shadow: 0 6px 18px rgba(0, 0, 0, 0.28);
+  }
+  .glass-btn.active { background: var(--gold); color: #151209; }
+  .glass-icon {
+    width: 34px; height: 34px; border-radius: 50%; border: 0;
+    background: rgba(11, 14, 22, 0.72); backdrop-filter: blur(12px); color: #fff;
+    display: grid; place-items: center; cursor: pointer; position: relative;
+    box-shadow: 0 6px 18px rgba(0, 0, 0, 0.28);
+  }
+  .update-dot { position: absolute; top: 5px; right: 5px; width: 7px; height: 7px; border-radius: 50%; background: var(--gold); }
+
+  /* Borderless Glass Overlay Stack (Staging, Multi-Send, Progress) */
+  .lofi-overlay-stack {
+    margin-top: auto; padding: 0 14px 8px; display: flex; flex-direction: column; gap: 9px;
+    width: 100%; max-width: 520px; align-self: center; pointer-events: auto;
+  }
+  .glass-surface {
+    background: rgba(15, 19, 30, 0.84); backdrop-filter: blur(18px);
+    border-radius: 18px; padding: 12px 13px; box-shadow: 0 14px 36px rgba(0, 0, 0, 0.45);
+  }
+  .multi-inline {
+    display: flex; align-items: center; justify-content: space-between; gap: 10px;
+    padding: 7px 7px 7px 16px; border-radius: 999px;
+    background: rgba(15, 19, 30, 0.86); backdrop-filter: blur(16px);
+    box-shadow: 0 10px 28px rgba(0, 0, 0, 0.42);
+  }
+  .multi-inline span { font-size: 12px; font-weight: 650; }
+  .multi-inline button { border: 0; background: var(--beam); color: #fff; font-size: 11.5px; font-weight: 700; padding: 6px 14px; border-radius: 999px; cursor: pointer; }
+
+  .staging-top { display: flex; align-items: center; justify-content: space-between; margin-bottom: 9px; }
+  .staging-top strong { font-size: 12.5px; display: flex; align-items: center; gap: 7px; }
+  .pill { font-size: 10px; padding: 2px 7px; border-radius: 999px; background: var(--gold-soft); color: var(--gold); font-weight: 700; }
+  .feed-link { border: 0; background: transparent; color: #7cc0ff; font-size: 11.5px; font-weight: 700; cursor: pointer; }
+  .preview-strip {
+    display: flex; gap: 9px; overflow-x: auto; padding-bottom: 3px;
+    scroll-snap-type: x proximity; -webkit-overflow-scrolling: touch; cursor: grab; scrollbar-width: none;
+  }
+  .preview-strip::-webkit-scrollbar { display: none; }
+  .preview-card { width: 104px; flex-shrink: 0; scroll-snap-align: start; background: rgba(255,255,255,0.06); border-radius: 12px; overflow: hidden; cursor: pointer; transition: transform 0.14s ease; }
+  .preview-card:hover { transform: translateY(-2px); }
+  .file-lightbox {
+    position: absolute; inset: 0; z-index: 35; background: rgba(7, 9, 15, 0.90);
+    backdrop-filter: blur(14px); display: flex; flex-direction: column; padding: 16px; gap: 12px; pointer-events: auto;
+  }
+  .lb-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+  .lb-head strong { font-size: 14px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .lb-close { border: 0; width: 32px; height: 32px; border-radius: 50%; background: rgba(255,255,255,0.12); color: #fff; font-size: 15px; cursor: pointer; }
+  .lb-body { flex: 1; display: grid; place-items: center; overflow: hidden; border-radius: 16px; background: rgba(255,255,255,0.04); }
+  .lb-body img { max-width: 100%; max-height: 100%; object-fit: contain; border-radius: 12px; }
+  .lb-meta { font-size: 12px; color: var(--text-2); text-align: center; }
+  .preview-visual { height: 64px; position: relative; overflow: hidden; display: grid; place-items: center; }
+  .preview-visual img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .preview-badge { position: absolute; left: 5px; bottom: 4px; font-size: 8.5px; font-weight: 800; padding: 1.5px 5px; border-radius: 4px; background: rgba(10,12,18,0.8); color: #fff; }
+  .preview-info { padding: 5px 7px; }
+  .preview-name { font-size: 10.5px; font-weight: 650; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .preview-size { font-size: 9.5px; color: var(--text-2); }
+
+  .tx-top { display: flex; align-items: center; gap: 10px; margin-bottom: 9px; }
+  .tx-avatar { width: 36px; height: 36px; border-radius: 11px; background: var(--beam-soft); color: #7cc0ff; display: grid; place-items: center; flex-shrink: 0; }
+  .tx-title { font-size: 13px; font-weight: 700; }
+  .tx-detail { font-size: 11px; color: var(--text-2); }
+  .beam-track-wrap { position: relative; height: 10px; display: flex; align-items: center; margin-bottom: 8px; }
+  .beam-track { width: 100%; height: 7px; border-radius: 999px; background: rgba(255,255,255,0.12); overflow: hidden; }
+  .beam-fill { height: 100%; border-radius: 999px; background: linear-gradient(90deg, #1d74e8, #38a8ff, #80d8ff); box-shadow: 0 0 12px rgba(56,168,255,0.6); }
+  .beam-head-bolt { position: absolute; top: 50%; transform: translate(-50%, -50%); filter: drop-shadow(0 0 6px rgba(255,212,71,0.8)); }
+  .tx-foot { display: flex; align-items: center; justify-content: space-between; font-size: 11px; color: var(--text-2); font-variant-numeric: tabular-nums; }
+  .tx-pct { font-size: 12.5px; font-weight: 800; color: #fff; }
+  .route-badge { font-size: 9.5px; font-weight: 750; padding: 2px 7px; border-radius: 999px; background: rgba(16,185,129,0.22); color: #4ade80; }
+
+  /* TRANSPARENT FLOATING v2.0.4 Swipeable Bottom Action Bar */
+  .home-panel {
+    width: 100%; max-width: 520px; align-self: center;
+    padding: 4px 14px 14px; pointer-events: auto;
+  }
+  .hp-handle { border: 0; background: transparent; width: 100%; height: 22px; cursor: grab; display: flex; align-items: center; justify-content: center; }
+  .hp-handle span { width: 44px; height: 4.5px; border-radius: 999px; background: rgba(255, 255, 255, 0.72); box-shadow: 0 1px 4px rgba(0,0,0,0.6); }
+  .hp-row1 { display: flex; align-items: center; gap: 9px; margin-bottom: 9px; }
+  .hp-main-btn {
+    flex: 1; height: 46px; border-radius: 999px; border: 0;
+    background: linear-gradient(135deg, #3495ff, #1a6fe0); color: #fff;
+    font-size: 13.5px; font-weight: 700; cursor: pointer;
+    display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+    box-shadow: 0 10px 24px rgba(0, 0, 0, 0.42);
+  }
+  .hp-round {
+    width: 46px; height: 46px; border-radius: 50%; border: 0;
+    background: rgba(19, 24, 36, 0.80); backdrop-filter: blur(14px); color: #fff; flex-shrink: 0;
+    display: grid; place-items: center; cursor: pointer; box-shadow: 0 8px 20px rgba(0,0,0,0.36);
+  }
+  .hp-row2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px; }
+  .hp-sec-btn {
+    height: 40px; border-radius: 999px; border: 0;
+    background: rgba(19, 24, 36, 0.80); backdrop-filter: blur(14px); color: #fff;
+    font-size: 12.5px; font-weight: 650; cursor: pointer;
+    display: inline-flex; align-items: center; justify-content: center; gap: 7px;
+    box-shadow: 0 8px 20px rgba(0,0,0,0.34);
+  }
+  .home-panel.collapsed .hp-row1, .home-panel.collapsed .hp-row2 { display: none; }
+
+  /* Borderless Settings Overlay */
+  .settings-sheet { position: relative; z-index: 20; flex: 1; background: rgba(14, 17, 26, 0.94); backdrop-filter: blur(18px); display: flex; flex-direction: column; overflow: hidden; }
+  .set-head { padding: 14px 16px 10px; display: flex; align-items: center; gap: 10px; background: #0b0d14; }
+  .set-head h2 { font-size: 17.5px; font-weight: 750; }
+  .set-shell { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
+  .set-tabs { display: grid; grid-template-columns: repeat(5, 1fr); gap: 4px; padding: 6px 10px 10px; background: #0b0d14; box-shadow: 0 8px 20px rgba(0,0,0,0.22); flex-shrink: 0; }
+  .set-tab { border: 0; background: transparent; color: var(--text-2); font-size: 10px; font-weight: 650; padding: 6px 2px; border-radius: 10px; cursor: pointer; display: flex; flex-direction: column; align-items: center; gap: 3px; white-space: nowrap; }
+  .set-tab.active { background: var(--beam-soft); color: #7cc0ff; }
+  .set-tab svg { width: 16px; height: 16px; }
+  .device-frame.tablet .set-shell, .device-frame.desktop .set-shell { flex-direction: row; }
+  .device-frame.tablet .set-tabs, .device-frame.desktop .set-tabs { display: flex; flex-direction: column; width: 210px; padding: 14px 10px; box-shadow: 8px 0 22px rgba(0,0,0,0.18); }
+  .device-frame.tablet .set-tab, .device-frame.desktop .set-tab { flex-direction: row; justify-content: flex-start; gap: 10px; padding: 9px 11px; font-size: 12.5px; }
+  .pager-body { flex: 1; overflow-y: auto; padding: 14px 16px; max-width: 660px; width: 100%; margin: 0 auto; }
+  .identity-strip { display: flex; align-items: center; gap: 12px; padding: 12px 14px; border-radius: 16px; background: var(--bg-lift); margin-bottom: 14px; }
+  .theme-thumbs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 9px; margin-top: 10px; }
+  .t-thumb { border-radius: 12px; overflow: hidden; cursor: pointer; position: relative; aspect-ratio: 16 / 10; background: #000; box-shadow: 0 6px 16px rgba(0,0,0,0.35); transition: transform 0.15s ease; }
+  .t-thumb:hover { transform: translateY(-2px); }
+  .t-thumb.active { box-shadow: 0 0 0 2.5px var(--gold), 0 8px 20px rgba(255,212,71,0.25); }
+  .t-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .t-thumb span { position: absolute; left: 0; right: 0; bottom: 0; padding: 3px 6px; background: rgba(8,10,16,0.78); font-size: 10px; font-weight: 700; text-align: center; }
+
+  /* Gallery Mode */
+  .gallery-grid { max-width: 1380px; margin: 0 auto; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; }
+  .gallery-grid.port { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  @media (max-width: 900px) { .gallery-grid, .gallery-grid.port { grid-template-columns: 1fr; } }
+  .g-card { background: var(--bg-card); border-radius: 18px; overflow: hidden; box-shadow: 0 12px 32px rgba(0,0,0,0.40); }
+  .g-stage { position: relative; width: 100%; aspect-ratio: 16 / 9; overflow: hidden; background: #000; }
+  .gallery-grid.port .g-stage { aspect-ratio: 9 / 16; }
+  .g-meta { padding: 11px 14px; display: flex; align-items: center; justify-content: space-between; }
+  .g-meta h3 { font-size: 14px; font-weight: 700; }
+  .g-meta p { font-size: 11.5px; color: var(--text-2); margin-top: 2px; }
+  .hint-note { font-size: 12px; color: var(--text-2); text-align: center; max-width: 760px; }
+</style>
+</head>
+<body>
+
+<div class="studio-bar">
+  <div class="bar-row">
+    <div class="studio-title">
+      <span>Beam v2.1 Draft 2</span>
+      <span class="tag">Measured Room Items (Zero Boxes) · Official Beam Mascot Trophy</span>
+    </div>
+    <div class="controls">
+      <div class="seg" id="view-seg">
+        <button class="active-gold" onclick="setView('app', this)">Interactive App</button>
+        <button onclick="setView('gallery', this)">All 6 Rooms</button>
+      </div>
+      <div class="seg" id="vp-seg">
+        <button onclick="setVP('phone', this)">Phone (9:16 Art)</button>
+        <button onclick="setVP('tablet', this)">Tablet</button>
+        <button class="active" onclick="setVP('desktop', this)">Desktop (16:9)</button>
+      </div>
+      <div class="seg" id="assign-seg">
+        <button class="active" onclick="setAssign(false, this)">Assigned Devices</button>
+        <button onclick="setAssign(true, this)">Assign Room Items</button>
+      </div>
+    </div>
+  </div>
+  <div class="bar-row">
+    <div class="seg" id="theme-seg">
+      <button onclick="setRoom('boy', this)">Lofi Boy</button>
+      <button onclick="setRoom('girl', this)">Lofi Girl</button>
+      <button class="active-gold" onclick="setRoom('gamer', this)">Bright Gamer</button>
+      <button onclick="setRoom('sunset', this)">Sunset Retro</button>
+      <button onclick="setRoom('midnight', this)">Midnight Blinds</button>
+      <button onclick="setRoom('devdesk', this)">Night Dev Desk</button>
+    </div>
+    <div class="seg" id="screen-seg">
+      <button class="active" onclick="setScreen('home', this)">Room Home</button>
+      <button onclick="setScreen('staging', this)">Staging Previews</button>
+      <button onclick="setScreen('multi', this)">Multi-Send</button>
+      <button onclick="setScreen('progress', this)">Beam Progress</button>
+      <button onclick="setScreen('settings', this)">Settings</button>
+    </div>
+  </div>
+</div>
+
+<div id="mount"></div>
+
+<script>
+const BOLT = (s) => `<svg width="${s}" height="${s}" viewBox="8 0 44 50" shape-rendering="crispEdges"><path fill="#7a3010" d="M21 1h24v1h-24zM20 2h1v1h-1zM45 2h1v1h-1zM19 3h1v1h-1zM45 3h1v1h-1zM19 4h1v1h-1zM45 4h2v1h-2zM19 5h1v1h-1zM44 5h1v1h-1zM47 5h1v1h-1zM18 6h1v1h-1zM44 6h1v1h-1zM47 6h1v1h-1zM18 7h1v1h-1zM43 7h1v1h-1zM47 7h1v1h-1zM17 8h1v1h-1zM42 8h1v1h-1zM46 8h1v1h-1zM17 9h1v1h-1zM24 9h2v1h-2zM34 9h2v1h-2zM42 9h1v1h-1zM45 9h1v1h-1zM17 10h1v1h-1zM23 10h1v1h-1zM25 10h2v1h-2zM33 10h1v1h-1zM35 10h2v1h-2zM41 10h1v1h-1zM45 10h1v1h-1zM16 11h1v1h-1zM23 11h4v1h-4zM33 11h4v1h-4zM41 11h1v1h-1zM44 11h1v1h-1zM16 12h1v1h-1zM23 12h4v1h-4zM33 12h4v1h-4zM40 12h1v1h-1zM44 12h1v1h-1zM15 13h1v1h-1zM24 13h2v1h-2zM34 13h2v1h-2zM39 13h1v1h-1zM43 13h1v1h-1zM15 14h1v1h-1zM39 14h1v1h-1zM42 14h1v1h-1zM15 15h1v1h-1zM38 15h1v1h-1zM42 15h1v1h-1zM14 16h1v1h-1zM28 16h1v1h-1zM31 16h1v1h-1zM38 16h1v1h-1zM41 16h1v1h-1zM14 17h1v1h-1zM29 17h2v1h-2zM38 17h1v1h-1zM41 17h1v1h-1zM14 18h1v1h-1zM38 18h7v1h-7zM13 19h1v1h-1zM45 19h1v1h-1zM13 20h1v1h-1zM46 20h1v1h-1zM12 21h1v1h-1zM45 21h3v1h-3zM12 22h1v1h-1zM44 22h1v1h-1zM12 23h1v1h-1zM44 23h1v1h-1zM11 24h1v1h-1zM43 24h1v1h-1zM47 24h1v1h-1zM11 25h1v1h-1zM42 25h1v1h-1zM46 25h1v1h-1zM11 26h1v1h-1zM41 26h1v1h-1zM45 26h1v1h-1zM12 27h1v1h-1zM40 27h1v1h-1zM44 27h1v1h-1zM13 28h11v1h-11zM39 28h1v1h-1zM44 28h1v1h-1zM13 29h1v1h-1zM24 29h1v1h-1zM38 29h1v1h-1zM43 29h1v1h-1zM13 30h1v1h-1zM24 30h1v1h-1zM37 30h1v1h-1zM42 30h1v1h-1zM14 31h11v1h-11zM37 31h1v1h-1zM41 31h1v1h-1zM24 32h1v1h-1zM36 32h1v1h-1zM40 32h1v1h-1zM24 33h1v1h-1zM35 33h1v1h-1zM39 33h1v1h-1zM23 34h1v1h-1zM34 34h1v1h-1zM38 34h1v1h-1zM23 35h1v1h-1zM33 35h1v1h-1zM37 35h1v1h-1zM23 36h1v1h-1zM32 36h1v1h-1zM37 36h1v1h-1zM22 37h1v1h-1zM31 37h1v1h-1zM36 37h1v1h-1zM22 38h1v1h-1zM30 38h1v1h-1zM35 38h1v1h-1zM22 39h1v1h-1zM29 39h1v1h-1zM34 39h1v1h-1zM22 40h1v1h-1zM29 40h1v1h-1zM33 40h1v1h-1zM21 41h1v1h-1zM28 41h1v1h-1zM32 41h1v1h-1zM21 42h1v1h-1zM27 42h1v1h-1zM31 42h1v1h-1zM21 43h1v1h-1zM26 43h1v1h-1zM30 43h1v1h-1zM21 44h1v1h-1zM25 44h1v1h-1zM29 44h1v1h-1zM21 45h1v1h-1zM24 45h1v1h-1zM29 45h1v1h-1zM21 46h1v1h-1zM23 46h1v1h-1zM28 46h1v1h-1zM22 47h1v1h-1zM27 47h1v1h-1z"/><path fill="#ffd93b" d="M21 3h23v1h-23zM21 4h23v1h-23zM21 5h22v1h-22zM20 6h22v1h-22zM20 7h22v1h-22zM19 8h22v1h-22zM19 9h22v1h-22zM19 10h21v1h-21zM18 11h21v1h-21zM18 12h21v1h-21zM17 13h21v1h-21zM17 14h21v1h-21zM17 15h21v1h-21zM16 16h22v1h-22zM16 17h22v1h-22zM16 18h22v1h-22zM15 19h23v1h-23zM15 20h29v1h-29zM14 21h30v1h-30zM14 22h29v1h-29zM14 23h28v1h-28zM13 24h28v1h-28zM13 25h27v1h-27zM24 26h15v1h-15zM25 27h13v1h-13zM25 28h12v1h-12zM26 29h11v1h-11zM26 30h10v1h-10zM26 31h9v1h-9zM26 32h8v1h-8zM26 33h7v1h-7zM25 34h7v1h-7zM25 35h6v1h-6zM25 36h5v1h-5zM24 37h5v1h-5zM24 38h4v1h-4zM24 39h4v1h-4zM24 40h3v1h-3zM23 41h3v1h-3zM23 42h2v1h-2zM23 43h1v1h-1z"/><path fill="#7a3010" d="M24 10h2v3h-2zM34 10h2v3h-2zM29 16h2v2h-2z"/><path fill="#ffffff" d="M24 10h1v1h-1zM34 10h1v1h-1z"/><path fill="#ff9a6b" d="M21 14h3v1h-3zM36 14h3v1h-3z"/></svg>`;
+
+const IC = {
+  desktop: `<svg fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><rect x="2.5" y="4" width="19" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg>`,
+  laptop: `<svg fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="11" rx="2"/><path d="M2 19h20"/></svg>`,
+  tablet: `<svg fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><rect x="4" y="3" width="16" height="18" rx="2.5"/><line x1="11" y1="17.5" x2="13" y2="17.5"/></svg>`,
+  phone: `<svg fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><rect x="7" y="2" width="10" height="20" rx="2.5"/><line x1="11" y1="18" x2="13" y2="18"/></svg>`,
+  spark: `<svg fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M12 3l1.9 5.6L19.5 10.5l-5.6 1.9L12 18l-1.9-5.6-5.6-1.9 5.6-1.9z"/></svg>`,
+  send: `<svg width="17" height="17" fill="currentColor" viewBox="0 0 24 24"><path d="M21.4 2.6a1 1 0 0 0-1.05-.22l-18 7a1 1 0 0 0 .08 1.88l7.3 2.43 2.43 7.3a1 1 0 0 0 .95.68h.06a1 1 0 0 0 .93-.64l7-18a1 1 0 0 0-.22-1.05z"/></svg>`,
+  folder: `<svg width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.9" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>`,
+  text: `<svg width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.9" viewBox="0 0 24 24"><path d="M4 7V4h16v3M9 20h6M12 4v16"/></svg>`,
+  clip: `<svg width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.9" viewBox="0 0 24 24"><rect x="8" y="2" width="8" height="4" rx="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/></svg>`,
+  code: `<svg width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><path d="M14 14h3v3h-3zM19 19h2v2h-2z"/></svg>`,
+  scan: `<svg width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M3 7V5a2 2 0 0 1 2-2h2M17 3h2a2 2 0 0 1 2 2v2M21 17v2a2 2 0 0 1-2 2h-2M7 21H5a2 2 0 0 1-2-2v-2"/><line x1="7" y1="12" x2="17" y2="12"/></svg>`,
+  gear: `<svg width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3h.1a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8v.1a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>`,
+  history: `<svg width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>`,
+  devices: `<svg width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><rect x="2" y="5" width="13" height="10" rx="2"/><rect x="17" y="9" width="5" height="10" rx="1.2"/></svg>`,
+  check: `<svg width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.4" viewBox="0 0 24 24"><path d="M5 13l4 4L19 7"/></svg>`,
+};
+
+/* Grid-measured exact item coordinates for ALL 6 rooms (Landscape 16:9 & Portrait 9:16).
+   Default assigned devices are placed in the upper/middle safe zone (y <= 62%) so bottom bar & popups never block them! */
+const ROOMS = [
+  {
+    key: 'gamer', title: 'Bright Gamer', sub: 'PC, Lava Lamp, Teddy Bear, Mini Arcade, Aquarium, Handheld, Speaker',
+    land: 'lofi-themes/04-bright-gamer.jpg?v=2', port: 'lofi-themes/04-bright-gamer-portrait.jpg?v=2',
+    itemsLand: [
+      { id: 'pc', item: 'Dual PC', device: 'kimmain', icon: 'desktop', l: 75, t: 41, w: 14, h: 16, tagTop: true, sel: true },
+      { id: 'lava', item: 'Lava Lamp', device: 'Flip5', icon: 'phone', l: 24, t: 38, w: 4, h: 15, tagTop: true, sel: true },
+      { id: 'teddy', item: 'Teddy Bear', device: 'Tab S9 FE', icon: 'tablet', l: 21, t: 51, w: 6, h: 11, sel: false },
+      { id: 'arcade', item: 'Mini Arcade', device: null, icon: 'spark', l: 87, t: 42, w: 12, h: 42, tagTop: true },
+      { id: 'tank', item: 'Aquarium', device: null, icon: 'spark', l: 1, t: 74, w: 20, h: 22, tagTop: true },
+      { id: 'handheld', item: 'Handheld', device: null, icon: 'spark', l: 45, t: 87, w: 8, h: 11, tagTop: true },
+      { id: 'speaker', item: 'Speaker', device: null, icon: 'spark', l: 64, t: 50, w: 3, h: 7, tagTop: true },
+    ],
+    itemsPort: [
+      { id: 'pc', item: 'Dual PC', device: 'kimmain', icon: 'desktop', l: 64, t: 49, w: 21, h: 10, tagTop: true, sel: true },
+      { id: 'lava', item: 'Lava Lamp', device: 'Flip5', icon: 'phone', l: 22, t: 38, w: 6, h: 10, tagTop: true, sel: true },
+      { id: 'teddy', item: 'Teddy Bear', device: 'Tab S9 FE', icon: 'tablet', l: 27, t: 53, w: 9, h: 7, sel: false },
+      { id: 'arcade', item: 'Mini Arcade', device: null, icon: 'spark', l: 83, t: 50, w: 16, h: 27, tagTop: true },
+      { id: 'tank', item: 'Aquarium', device: null, icon: 'spark', l: 2, t: 80, w: 40, h: 16, tagTop: true },
+      { id: 'handheld', item: 'Handheld', device: null, icon: 'spark', l: 46, t: 90, w: 15, h: 8, tagTop: true },
+    ],
+  },
+  {
+    key: 'boy', title: 'Lofi Boy', sub: 'Monitor, Lava Lamp, Drawing Tab, Sleeping Cat, Phone, Speaker, Handheld',
+    land: 'lofi-themes/05-lofi-boy.jpg', port: 'lofi-themes/05-lofi-boy-portrait.jpg',
+    itemsLand: [
+      { id: 'pc', item: 'Monitor', device: 'kimmain', icon: 'desktop', l: 69, t: 37, w: 17, h: 18, tagTop: true, sel: true },
+      { id: 'lava', item: 'Lava Lamp', device: 'Flip5', icon: 'phone', l: 7, t: 41, w: 4, h: 18, tagTop: true, sel: true },
+      { id: 'tab', item: 'Drawing Tab', device: 'Tab S9 FE', icon: 'tablet', l: 68, t: 55, w: 10, h: 9, sel: false },
+      { id: 'cat', item: 'Sleeping Cat', device: null, icon: 'spark', l: 22, t: 84, w: 14, h: 13, tagTop: true },
+      { id: 'phone', item: 'Phone', device: null, icon: 'spark', l: 81, t: 69, w: 6, h: 5, tagTop: true },
+      { id: 'speaker', item: 'Speaker', device: null, icon: 'spark', l: 94, t: 55, w: 5, h: 11, tagTop: true },
+      { id: 'handheld', item: 'Handheld', device: null, icon: 'spark', l: 66, t: 93, w: 9, h: 6, tagTop: true },
+    ],
+    itemsPort: [
+      { id: 'pc', item: 'Monitor', device: 'kimmain', icon: 'desktop', l: 18, t: 47, w: 34, h: 10, tagTop: true, sel: true },
+      { id: 'phones', item: 'Headphones', device: 'Flip5', icon: 'phone', l: 14, t: 30, w: 8, h: 7, tagTop: true, sel: true },
+      { id: 'tab', item: 'Drawing Tab', device: 'Tab S9 FE', icon: 'tablet', l: 11, t: 57, w: 14, h: 6, sel: false },
+      { id: 'cat', item: 'Sleeping Cat', device: null, icon: 'spark', l: 60, t: 80, w: 25, h: 8, tagTop: true },
+      { id: 'handheld', item: 'Handheld', device: null, icon: 'spark', l: 17, t: 89, w: 12, h: 8, tagTop: true },
+    ],
+  },
+  {
+    key: 'girl', title: 'Lofi Girl', sub: 'Laptop, Teddy Bear, Drawing Tab, Calico Cat, Handheld, Matcha',
+    land: 'lofi-themes/06-lofi-girl.jpg', port: 'lofi-themes/06-lofi-girl-portrait.jpg',
+    itemsLand: [
+      { id: 'laptop', item: 'Laptop', device: 'kimmain', icon: 'laptop', l: 81, t: 48, w: 11, h: 13, tagTop: true, sel: true },
+      { id: 'teddy', item: 'Teddy Bear', device: 'Flip5', icon: 'phone', l: 33, t: 50, w: 6, h: 11, tagTop: true, sel: false },
+      { id: 'tab', item: 'Drawing Tab', device: 'Tab S9 FE', icon: 'tablet', l: 67, t: 51, w: 10, h: 11, tagTop: true, sel: true },
+      { id: 'cat', item: 'Calico Cat', device: null, icon: 'spark', l: 35, t: 83, w: 12, h: 12, tagTop: true },
+      { id: 'handheld', item: 'Handheld', device: null, icon: 'spark', l: 73, t: 88, w: 9, h: 8, tagTop: true },
+      { id: 'matcha', item: 'Matcha', device: null, icon: 'spark', l: 47, t: 78, w: 5, h: 9, tagTop: true },
+    ],
+    itemsPort: [
+      { id: 'laptop', item: 'Laptop', device: 'kimmain', icon: 'laptop', l: 60, t: 49, w: 18, h: 8, tagTop: true, sel: true },
+      { id: 'teddy', item: 'Plushies', device: 'Flip5', icon: 'phone', l: 2, t: 26, w: 15, h: 7, sel: false },
+      { id: 'tab', item: 'Drawing Tab', device: 'Tab S9 FE', icon: 'tablet', l: 43, t: 55, w: 16, h: 5, tagTop: true, sel: true },
+      { id: 'cat', item: 'Calico Cat', device: null, icon: 'spark', l: 59, t: 78, w: 25, h: 9, tagTop: true },
+      { id: 'handheld', item: 'Handheld', device: null, icon: 'spark', l: 73, t: 86, w: 20, h: 7, tagTop: true },
+      { id: 'matcha', item: 'Matcha', device: null, icon: 'spark', l: 28, t: 87, w: 12, h: 6, tagTop: true },
+    ],
+  },
+  {
+    key: 'sunset', title: 'Sunset Retro', sub: 'Retro CRT, Laptop, Gamepad, Brass Lantern, Handheld',
+    land: 'lofi-themes/01-sunset-retro.jpg', port: 'lofi-themes/01-sunset-retro-portrait.jpg',
+    itemsLand: [
+      { id: 'crt', item: 'Retro CRT', device: 'kimmain', icon: 'desktop', l: 58, t: 46, w: 13, h: 19, tagTop: true, sel: true },
+      { id: 'laptop', item: 'Laptop', device: 'Tab S9 FE', icon: 'laptop', l: 19, t: 50, w: 14, h: 13, tagTop: true, sel: false },
+      { id: 'pad', item: 'Gamepad', device: 'Flip5', icon: 'phone', l: 80, t: 62, w: 8, h: 6, tagTop: true, sel: true },
+      { id: 'lantern', item: 'Brass Lantern', device: null, icon: 'spark', l: 4, t: 60, w: 8, h: 22, tagTop: true },
+    ],
+    itemsPort: [
+      { id: 'crt', item: 'Retro CRT', device: 'kimmain', icon: 'desktop', l: 58, t: 42, w: 16, h: 10, tagTop: true, sel: true },
+      { id: 'laptop', item: 'Laptop', device: 'Tab S9 FE', icon: 'laptop', l: 16, t: 44, w: 16, h: 7, tagTop: true, sel: false },
+      { id: 'lantern', item: 'Brass Lantern', device: 'Flip5', icon: 'phone', l: 1, t: 55, w: 12, h: 10, sel: true },
+      { id: 'handheld', item: 'Handheld', device: null, icon: 'spark', l: 5, t: 80, w: 22, h: 9, tagTop: true },
+    ],
+  },
+  {
+    key: 'midnight', title: 'Midnight Blinds', sub: 'Monitor, Amber Orb, Headphones, Desk Tablet, Speaker',
+    land: 'lofi-themes/02-midnight-blinds.jpg?v=2', port: 'lofi-themes/02-midnight-blinds-portrait.jpg?v=2',
+    itemsLand: [
+      { id: 'pc', item: 'Monitor', device: 'kimmain', icon: 'desktop', l: 64, t: 43, w: 16, h: 21, tagTop: true, sel: true },
+      { id: 'orb', item: 'Amber Orb', device: 'Flip5', icon: 'phone', l: 53, t: 52, w: 7, h: 11, tagTop: true, sel: false },
+      { id: 'phones', item: 'Headphones', device: 'Tab S9 FE', icon: 'tablet', l: 38, t: 36, w: 7, h: 17, tagTop: true, sel: true },
+      { id: 'tab', item: 'Desk Tablet', device: null, icon: 'spark', l: 79, t: 69, w: 10, h: 6, tagTop: true },
+      { id: 'speaker', item: 'Speaker', device: null, icon: 'spark', l: 48, t: 54, w: 5, h: 8, tagTop: true },
+    ],
+    itemsPort: [
+      { id: 'pc', item: 'Cyan CRT', device: 'kimmain', icon: 'desktop', l: 57, t: 39, w: 25, h: 13, tagTop: true, sel: true },
+      { id: 'phones', item: 'Headphones', device: 'Tab S9 FE', icon: 'tablet', l: 45, t: 42, w: 10, h: 8, tagTop: true, sel: true },
+      { id: 'orb', item: 'Amber Orb', device: 'Flip5', icon: 'phone', l: 84, t: 46, w: 13, h: 8, tagTop: true, sel: false },
+      { id: 'tab', item: 'Drawing Tab', device: null, icon: 'spark', l: 33, t: 49, w: 17, h: 5 },
+      { id: 'phone', item: 'Phone', device: null, icon: 'spark', l: 81, t: 56, w: 11, h: 4 },
+    ],
+  },
+  {
+    key: 'devdesk', title: 'Night Dev Desk', sub: 'Ultrawide PC, Code Monitor, Side Tablet, Edison Bulb, Mini TV',
+    land: 'lofi-themes/03-night-dev-desk.jpg', port: 'lofi-themes/03-night-dev-desk-portrait.jpg',
+    itemsLand: [
+      { id: 'pc', item: 'Ultrawide', device: 'kimmain', icon: 'desktop', l: 39, t: 51, w: 24, h: 19, tagTop: true, sel: true },
+      { id: 'code', item: 'Code Monitor', device: 'Flip5', icon: 'phone', l: 22, t: 42, w: 13, h: 26, tagTop: true, sel: true },
+      { id: 'tab', item: 'Side Tablet', device: 'Tab S9 FE', icon: 'tablet', l: 66, t: 62, w: 13, h: 12, tagTop: true, sel: true },
+      { id: 'bulb', item: 'Edison Bulb', device: null, icon: 'spark', l: 88, t: 19, w: 6, h: 11 },
+      { id: 'crt', item: 'Mini TV', device: null, icon: 'spark', l: 7, t: 56, w: 11, h: 14, tagTop: true },
+    ],
+    itemsPort: [
+      { id: 'pc', item: 'Ultrawide', device: 'kimmain', icon: 'desktop', l: 34, t: 50, w: 34, h: 11, tagTop: true, sel: true },
+      { id: 'code', item: 'Code Monitor', device: 'Flip5', icon: 'phone', l: 16, t: 47, w: 15, h: 16, sel: true },
+      { id: 'tab', item: 'Side Tablet', device: 'Tab S9 FE', icon: 'tablet', l: 72, t: 59, w: 16, h: 6, sel: true },
+      { id: 'bulb', item: 'Edison Bulb', device: null, icon: 'spark', l: 67, t: 25, w: 8, h: 7, tagTop: true },
+    ],
+  },
+];
+
+const STAGED_FILES = [
+  { id: 'img1', name: 'bright_room.jpg', size: '4.2 MB', kind: 'JPG', img: 'lofi-themes/04-bright-gamer.jpg?v=2' },
+  { id: 'pdf1', name: 'beam_v21.pdf', size: '1.8 MB', kind: 'PDF', img: null },
+  { id: 'vid1', name: 'demo_clip.mp4', size: '12.4 MB', kind: '0:14', img: 'lofi-themes/01-sunset-retro.jpg', video: true },
+  { id: 'img2', name: 'lofi_girl.jpg', size: '3.9 MB', kind: 'JPG', img: 'lofi-themes/06-lofi-girl.jpg' },
+  { id: 'img3', name: 'midnight_desk.jpg', size: '3.1 MB', kind: 'JPG', img: 'lofi-themes/02-midnight-blinds.jpg?v=2' },
+];
+let previewFile = null;
+function openPreview(id) { previewFile = STAGED_FILES.find(x => x.id === id) || null; render(); }
+function closePreview() { previewFile = null; render(); }
+
+const POOL_DEVICES = ['MacBook Pro', "Kim's S24+", 'Studio PC'];
+let viewMode = 'app';
+let vp = 'desktop';
+let roomKey = 'gamer';
+let screen = 'home';
+let assignMode = false;
+let panelOpen = true;
+let settingsTab = 2;
+
+function setView(v, btn) {
+  viewMode = v;
+  document.querySelectorAll('#view-seg button').forEach(b => b.classList.remove('active-gold'));
+  btn.classList.add('active-gold');
+  render();
+}
+function setVP(v, btn) {
+  vp = v;
+  document.querySelectorAll('#vp-seg button').forEach(b => b.classList.remove('active'));
+  btn.classList.add('active');
+  render();
+}
+function setAssign(on, btn) {
+  assignMode = on;
+  document.querySelectorAll('#assign-seg button').forEach(b => b.classList.remove('active'));
+  btn.classList.add('active');
+  render();
+}
+function setRoom(k, btn) {
+  roomKey = k;
+  document.querySelectorAll('#theme-seg button').forEach(b => b.classList.remove('active-gold'));
+  if (btn) btn.classList.add('active-gold');
+  render();
+}
+function setScreen(s, btn) {
+  screen = s;
+  document.querySelectorAll('#screen-seg button').forEach(b => b.classList.remove('active'));
+  if (btn) btn.classList.add('active');
+  render();
+}
+function togglePanel() { panelOpen = !panelOpen; render(); }
+function pickSettingsTab(i) { settingsTab = i; render(); }
+
+function onItemClick(roomK, itemId, el) {
+  const room = ROOMS.find(r => r.key === roomK);
+  if (!room) return;
+  const list = vp === 'phone' ? room.itemsPort : room.itemsLand;
+  const it = list.find(x => x.id === itemId);
+  if (!it) return;
+  if (assignMode) {
+    if (it.device) {
+      it.device = null;
+      it.icon = 'spark';
+    } else {
+      it.device = POOL_DEVICES[Math.floor(Math.random() * POOL_DEVICES.length)];
+      it.icon = 'laptop';
+    }
+    render();
+    return;
+  }
+  el.classList.toggle('selected');
+}
+
+function renderItems(room, isPort, multiOn) {
+  const list = isPort ? room.itemsPort : room.itemsLand;
+  return list.map(s => {
+    const isAssigned = !!s.device;
+    const labelHtml = isAssigned
+      ? `${IC[s.icon]}<span>${s.device}</span>`
+      : `${IC.spark}<span>+ ${s.item}</span>`;
+    return `
+      <div class="room-item ${s.tagTop ? 'tag-top' : ''} ${!isAssigned ? 'unassigned' : ''} ${assignMode ? 'assign-idle' : ''} ${multiOn && isAssigned ? 'multi-on' : ''} ${multiOn && s.sel ? 'selected' : ''}"
+           style="left:${s.l}%;top:${s.t}%;width:${s.w}%;height:${s.h}%;"
+           onclick="onItemClick('${room.key}','${s.id}',this)"
+           title="${isAssigned ? s.device + ' (' + s.item + ')' : 'Assign a device to ' + s.item}">
+        <span class="item-aura"></span>
+        <span class="item-tag">
+          <span class="item-check">&#10003;</span>
+          ${labelHtml}
+        </span>
+      </div>`;
+  }).join('');
+}
+
+function renderGallery() {
+  const isPort = vp === 'phone';
+  return `
+    <div class="gallery-grid ${isPort ? 'port' : ''}">
+      ${ROOMS.map(r => `
+        <article class="g-card">
+          <div class="g-stage">
+            <img class="room-bg" src="${isPort ? r.port : r.land}" alt="${r.title}" />
+            <div class="room-vignette"></div>
+            ${renderItems(r, isPort, screen === 'multi')}
+          </div>
+          <div class="g-meta">
+            <div>
+              <h3>${r.title}</h3>
+              <p>${r.sub}</p>
+            </div>
+            <button class="glass-btn" onclick="roomKey='${r.key}';viewMode='app';render()">Inspect</button>
+          </div>
+        </article>
+      `).join('')}
+    </div>`;
+}
+
+function renderApp() {
+  const room = ROOMS.find(r => r.key === roomKey) || ROOMS[0];
+  const isPort = vp === 'phone';
+  const isMulti = screen === 'multi';
+  const isWide = vp !== 'phone';
+
+  if (screen === 'settings') {
+    const tabs = [
+      { short: 'General', full: 'General', icon: IC.gear },
+      { short: 'Circle', full: 'Devices & Circle', icon: IC.devices },
+      { short: 'Theme', full: 'Appearance', icon: IC.check },
+      { short: 'Network', full: 'Network', icon: IC.code },
+      { short: 'About', full: 'About', icon: IC.history },
+    ];
+    return `
+      <div class="stage-wrap">
+        <div class="device-frame ${vp === 'phone' ? '' : vp}">
+          <img class="room-bg dimmed" src="${isPort ? room.port : room.land}" alt="${room.title}" />
+          <div class="settings-sheet">
+            <div class="set-head">
+              <button class="glass-icon" onclick="setScreen('home', document.querySelector('#screen-seg button'))">←</button>
+              <h2>Settings</h2>
+            </div>
+            <div class="set-shell">
+              <div class="set-tabs">
+                ${tabs.map((t, i) => `<button class="set-tab ${i === settingsTab ? 'active' : ''}" onclick="pickSettingsTab(${i})">${t.icon}<span>${isWide ? t.full : t.short}</span></button>`).join('')}
+              </div>
+              <div class="pager-body">
+                <div class="identity-strip">
+                  <div>${BOLT(34)}</div>
+                  <div>
+                    <h3 style="font-size:15px;font-weight:750;">Kim's Flip5</h3>
+                    <p style="font-size:11.5px;color:var(--text-2);margin-top:2px;">My Circle · ${room.title}</p>
+                  </div>
+                </div>
+                <div style="font-size:13px;font-weight:650;margin-bottom:4px;">Lofi Room Theme</div>
+                <div style="font-size:11.5px;color:var(--text-2);margin-bottom:8px;">All 6 rooms include adaptive Phone &amp; Desktop art + assignable room items</div>
+                <div class="theme-thumbs">
+                  ${ROOMS.map(r => `
+                    <div class="t-thumb ${r.key === room.key ? 'active' : ''}" onclick="roomKey='${r.key}';render()">
+                      <img src="${r.land}" alt="${r.title}" />
+                      <span>${r.title}</span>
+                    </div>
+                  `).join('')}
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>`;
+  }
+
+  let overlayHtml = '';
+  if (screen === 'staging' || screen === 'multi') {
+    const cards = STAGED_FILES.map(f => {
+      const vis = f.img
+        ? `<img src="${f.img}" alt="${f.name}" />${f.video ? '<div style="position:absolute;width:24px;height:24px;border-radius:50%;background:rgba(10,12,18,0.75);color:#fff;display:grid;place-items:center;font-size:10px;">▶</div>' : ''}`
+        : `<div style="width:40px;height:46px;border-radius:4px;background:#fff;padding:5px;display:flex;flex-direction:column;gap:3px;"><div style="height:4px;width:70%;background:#2f8fff;"></div><div style="height:2.5px;background:#cbd5e1;"></div><div style="height:2.5px;background:#cbd5e1;"></div></div>`;
+      return `
+        <div class="preview-card" onclick="openPreview('${f.id}')" title="Tap to preview ${f.name}">
+          <div class="preview-visual" style="${f.img ? '' : 'background:#1e3a5f;'}">${vis}<span class="preview-badge" style="${f.kind==='PDF'?'background:#2563eb':f.video?'background:#ea580c':''}">${f.kind}</span></div>
+          <div class="preview-info"><div class="preview-name">${f.name}</div><div class="preview-size">${f.size}</div></div>
+        </div>`;
+    }).join('');
+    overlayHtml = `
+      ${isMulti ? `
+        <div class="multi-inline">
+          <span>2 selected</span>
+          <button>Send</button>
+        </div>` : ''}
+      <div class="glass-surface">
+        <div class="staging-top">
+          <strong>${BOLT(15)} Ready to send <span class="pill">5 items · 25.4 MB</span></strong>
+          <button class="feed-link">Clear</button>
+        </div>
+        <div class="preview-strip">${cards}</div>
+      </div>`;
+  } else if (screen === 'progress') {
+    overlayHtml = `
+      <div class="glass-surface">
+        <div class="tx-top">
+          <div class="tx-avatar">${IC.desktop}</div>
+          <div>
+            <div class="tx-title">Sending to kimmain</div>
+            <div class="tx-detail">3 files · 128 MB</div>
+          </div>
+        </div>
+        <div class="beam-track-wrap">
+          <div class="beam-track"><div class="beam-fill" style="width:68%"></div></div>
+          <span class="beam-head-bolt" style="left:68%">${BOLT(15)}</span>
+        </div>
+        <div class="tx-foot">
+          <span><strong class="tx-pct">68%</strong> &middot; 48.2 MB/s &middot; 2s left</span>
+          <span class="route-badge">My Circle · LAN</span>
+        </div>
+      </div>`;
+  }
+
+  return `
+    <div class="stage-wrap">
+      <div class="device-frame ${vp === 'phone' ? '' : vp}">
+        <img class="room-bg" src="${isPort ? room.port : room.land}" alt="${room.title}" />
+        <div class="room-vignette"></div>
+        ${renderItems(room, isPort, isMulti)}
+
+        <div class="room-ui">
+          <div class="app-header">
+            <div class="brand-pill">${BOLT(19)}<span>Beam</span></div>
+            <div class="header-right">
+              <button class="glass-btn ${assignMode ? 'active' : ''}" onclick="assignMode=!assignMode;render()">${assignMode ? 'Done Assigning' : 'Room Items'}</button>
+              <button class="glass-btn ${isMulti ? 'active' : ''}" onclick="setScreen('${isMulti ? 'home' : 'multi'}', document.querySelectorAll('#screen-seg button')[${isMulti ? 0 : 2}])">${isMulti ? 'Done' : 'Select'}</button>
+              <button class="glass-icon" title="Settings" onclick="setScreen('settings', document.querySelectorAll('#screen-seg button')[4])">${IC.gear}</button>
+            </div>
+          </div>
+
+          <div style="display:flex;flex-direction:column;">
+            ${overlayHtml ? `<div class="lofi-overlay-stack">${overlayHtml}</div>` : ''}
+            <div class="home-panel ${panelOpen ? '' : 'collapsed'}">
+              <button class="hp-handle" onclick="togglePanel()" title="Swipe or tap to hide/show"><span></span></button>
+              <div class="hp-row1">
+                <button class="hp-main-btn">${IC.send}<span>Send files</span></button>
+                <button class="hp-round" title="Folder">${IC.folder}</button>
+                <button class="hp-round" title="Text">${IC.text}</button>
+                <button class="hp-round" title="Clipboard">${IC.clip}</button>
+              </div>
+              <div class="hp-row2">
+                <button class="hp-sec-btn">${IC.code}<span>Your code</span></button>
+                <button class="hp-sec-btn">${IC.scan}<span>Scan code</span></button>
+              </div>
+            </div>
+          </div>
+        </div>
+        ${previewFile ? `
+          <div class="file-lightbox" onclick="closePreview()">
+            <div class="lb-head" onclick="event.stopPropagation()">
+              <strong>${previewFile.name}</strong>
+              <button class="lb-close" onclick="closePreview()">×</button>
+            </div>
+            <div class="lb-body" onclick="event.stopPropagation()">
+              ${previewFile.img
+                ? `<img src="${previewFile.img}" alt="${previewFile.name}" />`
+                : `<div style="width:180px;height:230px;border-radius:12px;background:#fff;padding:18px;display:flex;flex-direction:column;gap:10px;color:#0f172a;"><strong style="font-size:13px;">Beam v2.1 Plan</strong><div style="height:6px;width:85%;background:#cbd5e1;border-radius:3px;"></div><div style="height:6px;width:100%;background:#e2e8f0;border-radius:3px;"></div><div style="height:6px;width:72%;background:#e2e8f0;border-radius:3px;"></div><div style="flex:1;background:#f1f5f9;border-radius:8px;margin-top:8px;"></div></div>`}
+            </div>
+            <div class="lb-meta">${previewFile.kind} · ${previewFile.size} · Tap outside to close</div>
+          </div>` : ''}
+      </div>
+      <p class="hint-note">Zero squircle borders: hover any measured item in the room (PC, Lava Lamp, Cat, Teddy Bear, Arcade, Aquarium, Handheld...) or click <strong>Assign Room Items</strong> to see &amp; bind any item to your devices across Phone, Tablet, and Desktop.</p>
+    </div>`;
+}
+
+function render() {
+  document.getElementById('mount').innerHTML = viewMode === 'gallery' ? renderGallery() : renderApp();
+}
+render();
+</script>
+</body>
+</html>

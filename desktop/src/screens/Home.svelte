@@ -11,6 +11,7 @@
   import Icon from '../components/Icon.svelte';
   import IconButton from '../components/IconButton.svelte';
   import HomePanel from '../components/HomePanel.svelte';
+  import PixelBolt from '../components/PixelBolt.svelte';
   import Room from '../components/Room.svelte';
   import SimpleStage from '../components/SimpleStage.svelte';
   import { arrangeRoom } from '../lib/stage/room';
@@ -27,13 +28,6 @@
   const isSimple = $derived(prefs.homeStage === 'simple');
   let selectedIds = $state<string[]>([]);
   let selecting = $state(false);
-
-  $effect(() => {
-    if (!isSimple) {
-      selecting = false;
-      selectedIds = [];
-    }
-  });
 
   const expanded = $derived(app.layout === 'expanded');
   let panelShown = $state(0);
@@ -71,7 +65,7 @@
 
   function activeTargets(explicit: string | null): string[] | null {
     if (explicit) return [explicit];
-    if (isSimple && selecting && selectedIds.length > 0) return [...selectedIds];
+    if (selecting && selectedIds.length > 0) return [...selectedIds];
     return null;
   }
 
@@ -100,7 +94,7 @@
   }
 
   function onChooseStaged() {
-    if (isSimple && selecting && selectedIds.length > 0) {
+    if (selecting && selectedIds.length > 0) {
       sendToTargets([...selectedIds]);
     } else {
       app.sheet = { kind: 'send' };
@@ -192,30 +186,18 @@
 
 <div class="home" class:expanded class:simple={isSimple} data-testid="home" style:--panel-shown="{panelShown}px">
   <main class="main" bind:clientWidth={wrapWidth} bind:clientHeight={wrapHeight}>
-    {#if isSimple}
-      <SimpleStage bind:selectedIds bind:selecting onpick={onPick} />
-    {:else if layout && wrapWidth && wrapHeight}
-      <Room width={wrapWidth} height={wrapHeight} {layout} onpick={onPick} />
+    {#if !isSimple && layout && wrapWidth && wrapHeight}
+      <Room width={wrapWidth} height={wrapHeight} {layout} bind:selectedIds bind:selecting onpick={onPick} />
     {/if}
-    <div class="over">
-    <header class="top">
-      <div>
-        <!-- What the app is doing now. A new line rolls up into place; the percent ticks on its own. -->
-        <h1 class="title" data-testid="home-status" data-tone={status.tone}>
-          <span class="dot" data-tone={status.tone} aria-hidden="true"></span>
-          <span class="line" aria-live="polite">
-            {#key status.key}
-              <span class="text" in:springIn={{ y: 18, scale: 1, preset: 'smooth' }} out:quickOut={{ y: -14, scale: 1 }}>{status.text}</span>
-            {/key}
-          </span>
-          {#if status.percent !== null}
-            <span class="pct" aria-hidden="true" in:springIn={{ scale: 0.8, y: 0, preset: 'bouncy' }} out:quickOut={{ y: 0 }}>{status.percent}%</span>
-          {/if}
-        </h1>
-        <p class="muted sub">{app.selfName || 'This device'}</p>
+    <div class="over" class:simple-flow={isSimple}>
+    <header class="top" class:simple-top={isSimple}>
+      <div class="brand-head">
+        <PixelBolt size={44} label="Beam" />
+        <h1 class="brand-word">Beam</h1>
+        <span class="sr-only" data-testid="home-status" data-tone={status.tone} aria-live="polite">{status.text}</span>
       </div>
       <div class="top-actions">
-        <IconButton icon="devices" label={t('home.devices')} size={24} testid="open-devices" onclick={() => (app.sheet = { kind: 'devices' })} />
+        <IconButton icon="devices" label={t('home.devices')} size={24} testid="open-devices" onclick={() => { app.sheet = { kind: 'devices' }; }} />
         <IconButton icon="clock-counter-clockwise" label={t('history.title')} size={24} testid="open-history" onclick={() => app.navigate('history')} />
         <IconButton icon="gear-six" label={t('settings.title')} size={24} testid="open-settings" onclick={() => app.navigate('settings')} />
       </div>
@@ -246,7 +228,7 @@
         {@const asking = app.linkShare.visitors.filter((v) => v.state === 'asking').length}
         <Banner tone="info" icon="link-simple" text={asking ? `${t('link.active')} · ${t('link.active.asking', { n: asking })}` : t('link.active')} testid="banner-link">
           {#snippet action()}
-            <button onclick={() => (app.sheet = { kind: 'link' })}>{t('text.show')}</button>
+            <button onclick={() => { app.sheet = { kind: 'link' }; }}>{t('text.show')}</button>
           {/snippet}
         </Banner>
       {/if}
@@ -292,7 +274,7 @@
       {/if}
     </div>
 
-    {#if staging}
+    {#if !isSimple && staging}
       <div class="tray" in:springIn={{ preset: 'bouncy', y: -16 }} out:quickOut={{ y: -8 }} data-testid="staged-tray">
         <span
           class="grab"
@@ -323,29 +305,38 @@
       </div>
     {/if}
 
-
     </div>
+    {#if isSimple}
+      <SimpleStage
+        bind:selectedIds
+        bind:selecting
+        transfers={expanded ? [] : compactTransfers}
+        onpick={onPick}
+        onsendselected={() => (staging ? onChooseStaged() : pickFiles())}
+        onaddfiles={() => pickFiles()}
+      />
+    {/if}
     {#if !app.isAndroid && !staging && !nothingNearby && away > 0.5}
       <p class="drop-hint" data-testid="home-drop-hint"><Icon name="download-simple" size={16} />{t('home.dropHint')}</p>
     {/if}
     <HomePanel {staging} bubbles={layout ? layout.rest : []} bind:away bind:shown={panelShown} onfiles={() => pickFiles()} onfolder={() => pickFolders()} onpick={onPick} onchoose={onChooseStaged}>
       {#snippet above()}
-        {#if nothingNearby && !app.onLan && app.discovery !== 'offline'}
+        {#if !isSimple && nothingNearby && !app.onLan && app.discovery !== 'offline'}
           <!-- On mobile data: nearby can't work, so say why and offer the way that does. -->
           <div class="empty" in:springIn={{ delay: 120 }} data-testid="empty-no-lan">
             <h2>{t('home.empty.noLan.title')}</h2>
             <p class="muted">{t('home.empty.noLan.body')}</p>
             <div class="empty-action">
-              <Button variant="secondary" size="sm" icon="qr-code" testid="no-lan-code" onclick={() => (app.sheet = { kind: 'showCode' })}>{t('home.empty.noLan.action')}</Button>
+              <Button variant="secondary" size="sm" icon="qr-code" testid="no-lan-code" onclick={() => { app.sheet = { kind: 'showCode' }; }}>{t('home.empty.noLan.action')}</Button>
             </div>
           </div>
-        {:else if nothingNearby}
+        {:else if !isSimple && nothingNearby}
           <div class="empty" in:springIn={{ delay: 120 }} data-testid="empty-state">
             <h2>{t('home.empty.title')}</h2>
             <p class="muted">{t('home.empty.body')}</p>
           </div>
         {/if}
-    {#if !expanded && compactTransfers.length}
+    {#if !isSimple && !expanded && compactTransfers.length}
       <div class="compact-activity">
         {#each compactTransfers as item (item.kind === 'group' ? item.id : item.transfer.id)}
           <div animate:springFlip in:springIn={{ y: 24 }} out:quickOut={{ y: 12 }}>
@@ -392,17 +383,6 @@
   .home.simple {
     background: var(--color-canvas);
   }
-  .home.simple .title {
-    color: var(--color-text-primary);
-    text-shadow: none;
-  }
-  .home.simple .sub {
-    color: var(--color-text-secondary);
-    text-shadow: none;
-  }
-  .home.simple .pct {
-    color: var(--color-accent-text);
-  }
   .home.simple .drop-hint {
     color: var(--color-text-secondary);
     text-shadow: none;
@@ -412,6 +392,8 @@
     inset: 0;
     min-width: 0;
     overflow: hidden;
+    display: flex;
+    flex-direction: column;
   }
   /* What sits on the room's top edge: status, the round buttons, banners, staged files. */
   .over {
@@ -425,6 +407,17 @@
     padding: var(--space-4) var(--space-5) 0;
     pointer-events: none;
   }
+  .over.simple-flow {
+    position: relative;
+    z-index: 4;
+    background: var(--color-canvas);
+    padding: 16px 24px 8px;
+    pointer-events: auto;
+    flex-shrink: 0;
+  }
+  :global([data-theme='light']) .over.simple-flow {
+    background: var(--color-surface);
+  }
   .over > :global(*) {
     pointer-events: auto;
   }
@@ -434,9 +427,40 @@
     justify-content: space-between;
     gap: var(--space-4);
   }
+  .top.simple-top {
+    align-items: center;
+  }
   .top-actions {
     display: flex;
     gap: var(--space-1);
+  }
+  .brand-head {
+    display: inline-flex;
+    align-items: center;
+    gap: 9px;
+  }
+  .brand-word {
+    margin: 0;
+    font-size: 20px;
+    font-weight: 800;
+    letter-spacing: -0.025em;
+    color: #fff;
+    text-shadow: 0 1px 4px #000c;
+  }
+  .home.simple .brand-word {
+    color: var(--color-text-primary);
+    text-shadow: none;
+  }
+  .sr-only {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+    border: 0;
   }
   .top-actions :global(button) {
     width: 42px;
@@ -446,104 +470,8 @@
     color: var(--color-text-primary);
     box-shadow: var(--elevation-1);
   }
-  .title {
-    display: flex;
-    align-items: flex-start;
-    gap: var(--space-2);
-    min-width: 0;
-    font-size: var(--type-title2-size);
-    line-height: var(--type-title2-line);
-    font-weight: var(--type-title2-weight);
-    letter-spacing: var(--type-title2-tracking);
-    color: #fff;
-    text-shadow: 0 1px 4px #000c;
-  }
   .top > div:first-child {
     min-width: 0;
-  }
-  /* The old and new lines share one cell while they swap, and the cell clips them so the roll
-     reads as one line turning over. */
-  .line {
-    display: grid;
-    min-width: 0;
-    overflow: clip;
-    overflow-clip-margin: 4px;
-  }
-  /* Up to two lines; a very long device name ends in an ellipsis. */
-  .text {
-    grid-area: 1 / 1;
-    min-width: 0;
-    display: -webkit-box;
-    -webkit-box-orient: vertical;
-    -webkit-line-clamp: 2;
-    line-clamp: 2;
-    overflow: hidden;
-  }
-  .pct {
-    flex: none;
-    font-variant-numeric: tabular-nums;
-    color: #9acbff;
-  }
-  /* Steady when ready, a sonar ring while looking, a heartbeat while working. */
-  .dot {
-    position: relative;
-    flex: none;
-    width: 10px;
-    height: 10px;
-    margin-top: calc((var(--type-title2-line) - 10px) / 2);
-    border-radius: var(--radius-full);
-    background: var(--color-success);
-    transition: background-color var(--duration-base) ease;
-  }
-  .dot[data-tone='searching'],
-  .dot[data-tone='busy'] {
-    background: var(--color-accent);
-  }
-  .dot[data-tone='warn'] {
-    background: var(--color-warning);
-  }
-  .dot::after {
-    content: '';
-    position: absolute;
-    inset: 0;
-    border-radius: inherit;
-    background: inherit;
-    opacity: 0;
-  }
-  .dot[data-tone='searching']::after {
-    animation: status-sonar var(--duration-searching-pulse) ease-out infinite;
-  }
-  .dot[data-tone='busy'] {
-    animation: status-beat 1.1s ease-in-out infinite;
-  }
-  @keyframes status-sonar {
-    from {
-      opacity: 0.6;
-      transform: scale(1);
-    }
-    to {
-      opacity: 0;
-      transform: scale(2.6);
-    }
-  }
-  @keyframes status-beat {
-    0%,
-    100% {
-      transform: scale(1);
-    }
-    40% {
-      transform: scale(1.3);
-    }
-  }
-  :global([data-reduced='true']) .dot,
-  :global([data-reduced='true']) .dot::after {
-    animation: none;
-  }
-  .sub {
-    padding-left: 18px;
-    font-size: var(--type-callout-size);
-    color: #c9d0de;
-    text-shadow: 0 1px 4px #000c;
   }
   .banners:empty {
     display: none;

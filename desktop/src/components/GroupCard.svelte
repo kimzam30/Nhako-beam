@@ -8,6 +8,7 @@
   import { formatBytes, formatSpeed, percent, summarizeFiles, textPreview } from '../lib/format';
   import Button from './Button.svelte';
   import IconButton from './IconButton.svelte';
+  import PixelBolt from './PixelBolt.svelte';
 
   interface Props {
     id: string;
@@ -65,6 +66,7 @@
   onfocusout={() => (focused = false)}
 >
   <header>
+    <PixelBolt size={26} label="" />
     <div class="titles">
       <h3 class="title" aria-live="polite">{title}</h3>
       <p class="detail">{what}</p>
@@ -74,13 +76,20 @@
   </header>
   <ul class="rows">
     {#each transfers as x (x.id)}
+      {@const pctVal = rowPct(x)}
+      {@const activeHead = (x.status === 'transferring' || x.status === 'paused' || x.status === 'reconnecting') && pctVal > 2 && pctVal < 99.5}
       <li>
         <button class="row" onclick={() => (app.sheet = { kind: 'transfer', id: x.id })} data-testid="group-row-{x.id}" data-status={x.status}>
           <span class="line">
             <span class="name">{app.deviceName(x.deviceId)}</span>
             <span class="state {x.status}">{rowText(x)}</span>
           </span>
-          <span class="track" aria-hidden="true"><span class="fill {x.status}" style:transform="scaleX({rowPct(x) / 100})"></span></span>
+          <span class="track-wrap" aria-hidden="true">
+            <span class="track"><span class="fill {x.status}" style:transform="scaleX({pctVal / 100})"></span></span>
+            {#if activeHead}
+              <span class="row-mascot" style:left="{pctVal}%"><PixelBolt size={18} label="" /></span>
+            {/if}
+          </span>
         </button>
       </li>
     {/each}
@@ -185,11 +194,26 @@
   .state.declined {
     color: var(--color-danger);
   }
+  .track-wrap {
+    position: relative;
+    display: flex;
+    align-items: center;
+    height: 18px;
+  }
   .track {
+    position: relative;
+    width: 100%;
     height: 6px;
     border-radius: var(--radius-full);
     background: var(--color-beam-track);
     overflow: hidden;
+  }
+  .row-mascot {
+    position: absolute;
+    top: 50%;
+    transform: translate(-50%, -50%);
+    pointer-events: none;
+    filter: drop-shadow(0 0 6px rgba(255, 212, 71, 0.5));
   }
   .fill {
     display: block;
