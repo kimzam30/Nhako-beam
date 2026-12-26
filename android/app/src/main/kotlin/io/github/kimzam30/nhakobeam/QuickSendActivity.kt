@@ -79,7 +79,7 @@ class QuickSendActivity : ComponentActivity() {
                     val c = Nhako.colors
                     Box(Modifier.fillMaxSize()) {
                         SheetHost(app)
-                        if (preparing && app.sheet == null) {
+                        if ((preparing || app.sending > 0) && app.sheet == null) {
                             Box(
                                 Modifier
                                     .align(Alignment.Center)
@@ -106,7 +106,10 @@ class QuickSendActivity : ComponentActivity() {
 
     override fun onStop() {
         super.onStop()
-        if (nhako.app.started && !nhako.background.foreground) nhako.app.engine.setForeground(false)
+        val app = nhako.app
+        if (app.started && !nhako.background.foreground && app.activeTransfers.isEmpty() && app.sending == 0) {
+            app.engine.setForeground(false)
+        }
     }
 
     /** Stages what was shared. Straight to [target] when one was picked in the share sheet. */
@@ -134,7 +137,7 @@ class QuickSendActivity : ComponentActivity() {
         if (uris.isEmpty()) return false
         lifecycleScope.launch {
             val ready = awaitEngine()
-            val picked = runCatching { app.engine.stage(uris.map { it.toString() }) }.getOrNull()
+            val picked = withTimeoutOrNull(15_000) { runCatching { app.engine.stage(uris.map { it.toString() }) }.getOrNull() }
             preparing = false
             if (picked == null || picked.files.isEmpty()) {
                 Toast.makeText(this@QuickSendActivity, t("send.failed"), Toast.LENGTH_SHORT).show()
@@ -165,8 +168,11 @@ class QuickSendActivity : ComponentActivity() {
     }
 
     /** After a cold start the engine takes a moment; a device picked in the share sheet waits for it. */
-    private suspend fun awaitEngine(): Boolean =
-        nhako.app.started || withTimeoutOrNull(8_000) { snapshotFlow { nhako.app.started }.first { it } } == true
+    private suspend fun awaitEngine(): Boolean {
+        val ok = nhako.app.started || withTimeoutOrNull(8_000) { snapshotFlow { nhako.app.started }.first { it } } == true
+        if (ok) nhako.app.engine.setForeground(true)
+        return ok
+    }
 
     private fun sendingTo(deviceId: String) {
         Toast.makeText(this, t("quick.sending", "device" to nhako.app.deviceName(deviceId)), Toast.LENGTH_SHORT).show()
@@ -193,6 +199,11 @@ class QuickSendActivity : ComponentActivity() {
                 // The send failed and put the files back (its message is showing): try again.
                 app.sheet = Sheet.Send
                 continue
+            }
+            if (sent) {
+                // Promote TransferService while this activity is still foregrounded so Android
+                // never blocks startForegroundService() right after QuickSendActivity finishes.
+                nhako.background.ensureTransferService()
             }
             // Closed without sending: nothing waits in the app's tray for files it can't open.
             if (app.hasStaged) app.clearStaged()

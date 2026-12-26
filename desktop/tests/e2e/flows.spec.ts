@@ -8,9 +8,8 @@ test.describe('onboarding', () => {
     await page.getByTestId('onboarding-next').click();
     await expect(page.getByTestId('onboarding')).toHaveAttribute('data-step', 'name');
     await page.getByTestId('name-input').fill('Hakim test laptop');
-    // Android asks for permissions one at a time; desktop does not.
-    const steps = info.project.name === 'phone' ? 4 : 2;
-    for (let i = 0; i < steps; i++) await page.getByTestId('onboarding-next').click();
+    // Both phone and desktop use the streamlined 3-step onboarding (inline permissions on step 3).
+    for (let i = 0; i < 2; i++) await page.getByTestId('onboarding-next').click();
     await expect(page.getByTestId('home')).toBeVisible();
     expect(await page.evaluate(() => (window as any).__nhako.app.selfName)).toBe('Hakim test laptop');
     await expect(page.getByTestId('orb-d-aisyah')).toBeVisible();
@@ -736,14 +735,11 @@ test.describe('always ready (phase 20)', () => {
     await expect(page.getByTestId('home')).toBeVisible();
   });
 
-  test('the phone settings have always ready to receive, off by default (FCM silent wake)', async ({ page, isMobile }) => {
+  test('the phone settings omit always ready to receive (FCM silent wake replaced it)', async ({ page, isMobile }) => {
     test.skip(!isMobile, 'a phone setting');
     await ready(page);
     await page.getByTestId('open-settings').click();
-    const always = page.getByTestId('always-ready');
-    await expect(always).not.toBeChecked();
-    await always.click();
-    await expect(always).toBeChecked();
+    await expect(page.getByTestId('always-ready')).toHaveCount(0);
   });
 });
 
@@ -1277,5 +1273,42 @@ test.describe('windows firewall (phase 19)', () => {
     await page.getByTestId('firewall-fix').click();
     await expect(banner).toHaveCount(0);
     await expect(page.getByText('Nearby devices can reach this PC now')).toBeVisible();
+  });
+});
+
+test.describe('v2.3 full-area swipes and fluid onboarding', () => {
+  test('onboarding: full-area horizontal swipe advances and goes back', async ({ page }) => {
+    await page.goto('/');
+    const onboarding = page.getByTestId('onboarding');
+    await expect(onboarding).toHaveAttribute('data-step', 'welcome');
+    const box = (await page.locator('.viewport').boundingBox())!;
+    // Human-like drag right-to-left across the middle of the screen -> Name step
+    await drag(page, { x: box.x + box.width * 0.8, y: box.y + box.height * 0.5 }, { x: box.x + box.width * 0.2, y: box.y + box.height * 0.5 });
+    await expect(onboarding).toHaveAttribute('data-step', 'name');
+    // Drag left-to-right -> back to Welcome
+    await drag(page, { x: box.x + box.width * 0.2, y: box.y + box.height * 0.5 }, { x: box.x + box.width * 0.8, y: box.y + box.height * 0.5 });
+    await expect(onboarding).toHaveAttribute('data-step', 'welcome');
+  });
+
+  test('pairing sheet: full-area swipe switches between Your code and Enter code', async ({ page }) => {
+    await ready(page);
+    await page.getByTestId('send-code').click();
+    await expect(page.getByTestId('sheet-show-code')).toBeVisible();
+    await page.waitForTimeout(350);
+    const box = (await page.locator('.pair-swipe').boundingBox())!;
+    // Swipe right-to-left across the middle of the sheet body -> switches tabs
+    await drag(page, { x: box.x + box.width * 0.8, y: box.y + box.height * 0.45 }, { x: box.x + box.width * 0.2, y: box.y + box.height * 0.45 });
+    const next = page.getByTestId('sheet-scan').or(page.getByTestId('sheet-enter-code'));
+    await expect(next).toBeVisible();
+  });
+
+  test('segmented control: horizontal slide selects option cleanly', async ({ page }) => {
+    await ready(page);
+    await page.getByTestId('open-settings').click();
+    const seg = page.getByTestId('who-can-send');
+    await expect(seg).toBeVisible();
+    const box = (await seg.boundingBox())!;
+    await drag(page, { x: box.x + box.width * 0.2, y: box.y + box.height * 0.5 }, { x: box.x + box.width * 0.85, y: box.y + box.height * 0.5 });
+    expect(await page.evaluate(() => (window as any).__nhako.app.whoCanSend)).toBe('everyoneNearby');
   });
 });

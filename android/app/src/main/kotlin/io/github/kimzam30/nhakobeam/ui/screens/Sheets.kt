@@ -50,6 +50,8 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -80,6 +82,8 @@ import io.github.kimzam30.nhakobeam.ui.components.FILES_PAGE
 import io.github.kimzam30.nhakobeam.ui.components.FileStack
 import io.github.kimzam30.nhakobeam.ui.components.MoreFiles
 import io.github.kimzam30.nhakobeam.ui.components.NButton
+import io.github.kimzam30.nhakobeam.ui.components.NSegmented
+import io.github.kimzam30.nhakobeam.ui.components.SegmentOption
 import io.github.kimzam30.nhakobeam.ui.components.loopFloat
 import io.github.kimzam30.nhakobeam.ui.components.NSheet
 import io.github.kimzam30.nhakobeam.ui.components.NTextArea
@@ -117,7 +121,9 @@ fun SheetHost(app: AppState) {
     val visible = current != null
 
     fun close() {
-        if (app.sheet == Sheet.ShowCode) app.engine.cancelCode()
+        if (app.code != null && (app.sheet == Sheet.ShowCode || app.sheet == Sheet.Scan || app.sheet == Sheet.EnterCode)) {
+            app.engine.cancelCode()
+        }
         app.sheet = null
     }
     BackHandler(enabled = visible) { close() }
@@ -125,13 +131,7 @@ fun SheetHost(app: AppState) {
     when (sheet) {
         Sheet.Send -> NSheet(visible, t("send.choose.title"), ::close) { SendContent(app) }
         Sheet.Devices -> NSheet(visible, t("home.devices"), ::close) { DevicesContent(app) }
-        Sheet.ShowCode -> NSheet(visible, t("code.show.title"), ::close) { ShowCodeContent(app) }
-        Sheet.EnterCode -> EnterCodeSheet(app, visible, ::close)
-        Sheet.Scan -> NSheet(visible, t("code.scan.title"), ::close, footer = {
-            NButton(t("code.scan.type"), { app.sheet = Sheet.EnterCode }, variant = ButtonVariant.Secondary, icon = "keyboard", full = true)
-        }) {
-            ScanContent(app)
-        }
+        Sheet.ShowCode, Sheet.Scan, Sheet.EnterCode -> PairCodeSheet(app, sheet, visible, ::close)
         is Sheet.Paired -> PairedSheet(app, sheet, visible)
         is Sheet.TransferDetails -> NSheet(visible, t("transfer.files"), ::close) { DetailsContent(app, sheet.id) }
         is Sheet.ConfirmRemove -> {
@@ -451,7 +451,10 @@ private fun DeviceRow(app: AppState, d: Device, order: Int, picked: Boolean = fa
         DeviceOrb(d, 40.dp, showName = false)
         Spacer(Modifier.width(NhakoSpace.s3))
         val state: @Composable () -> Unit = {
-            d.route?.let { RouteBadge(it) } ?: BasicText(t(if (d.wakeable) "home.orb.asleep" else "home.orb.offline"), style = NhakoType.footnote.style(c.textTertiary))
+            d.route?.let { RouteBadge(it) } ?: BasicText(
+                t(if (d.wakeable) "home.orb.asleep" else "home.orb.offline"),
+                style = NhakoType.footnote.style(if (d.wakeable) c.textSecondary else c.textTertiary),
+            )
         }
         // With the system font large, the badge goes under the name so the name has the width.
         if (io.github.kimzam30.nhakobeam.ui.components.largeText()) {
@@ -647,20 +650,37 @@ private fun CheckChip(key: Any, label: String, check: String) {
     }
 }
 
+/**
+ * Unified pairing sheet combining Your code, Scan code, and Enter code in a full-sheet
+ * HorizontalPager so users can swipe anywhere on the sheet body to switch modes.
+ */
 @Composable
-private fun ShowCodeContent(app: AppState) {
-    LaunchedEffect(Unit) { if (app.code == null) app.newCode() }
-    BasicText(t("code.show.body"), style = NhakoType.body.style(Nhako.colors.textSecondary))
-    val code = app.code
-    if (code != null) CodeDisplay(app, code)
-    else Box(Modifier.fillMaxWidth().height(232.dp), contentAlignment = Alignment.Center) { Spinner(Nhako.colors.accent, 28.dp) }
-}
-
-@Composable
-private fun EnterCodeSheet(app: AppState, visible: Boolean, close: () -> Unit) {
+private fun PairCodeSheet(app: AppState, sheet: Sheet, visible: Boolean, close: () -> Unit) {
     val c = Nhako.colors
     val view = LocalView.current
     val scope = rememberCoroutineScope()
+    val targetPage = when (sheet) {
+        Sheet.ShowCode -> 0
+        Sheet.Scan -> 1
+        Sheet.EnterCode -> 2
+        else -> 0
+    }
+    val pagerState = rememberPagerState(initialPage = targetPage, pageCount = { 3 })
+    LaunchedEffect(targetPage) {
+        if (pagerState.currentPage != targetPage) pagerState.animateScrollToPage(targetPage)
+    }
+    LaunchedEffect(pagerState.settledPage) {
+        val next = when (pagerState.settledPage) {
+            0 -> Sheet.ShowCode
+            1 -> Sheet.Scan
+            else -> Sheet.EnterCode
+        }
+        if (app.sheet == Sheet.ShowCode || app.sheet == Sheet.Scan || app.sheet == Sheet.EnterCode) {
+            if (app.sheet != next) app.sheet = next
+        }
+        if (pagerState.settledPage == 0 && app.code == null) app.newCode()
+    }
+
     val state = remember { CodeInputState() }
     var checking by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf("") }
@@ -670,7 +690,6 @@ private fun EnterCodeSheet(app: AppState, visible: Boolean, close: () -> Unit) {
         checking = true
         error = ""
         scope.launch {
-            // Only the engine's own errors: a cancel (the paired event closing this sheet) isn't one.
             val r = try {
                 app.engine.redeemCode(state.words.toList())
             } catch (e: EngineException) {
@@ -679,7 +698,7 @@ private fun EnterCodeSheet(app: AppState, visible: Boolean, close: () -> Unit) {
                 return@launch
             }
             checking = false
-            if (r.ok) return@launch // the 'paired' event opens the paired sheet
+            if (r.ok) return@launch
             NhakoHaptic.Decline.perform(view)
             app.sound(NhakoSound.Error)
             when (r.reason) {
@@ -699,22 +718,65 @@ private fun EnterCodeSheet(app: AppState, visible: Boolean, close: () -> Unit) {
         }
     }
 
-    NSheet(visible, t("code.enter.title"), close, footer = {
-        Row(horizontalArrangement = Arrangement.spacedBy(NhakoSpace.s3)) {
-            NButton(t("code.enter.scan"), { app.sheet = Sheet.Scan }, variant = ButtonVariant.Secondary, icon = "scan")
-            NButton(t("code.enter.connect"), ::redeem, Modifier.weight(1f), full = true, loading = checking, enabled = state.complete)
-        }
-    }) {
-        BasicText(t("code.enter.body"), style = NhakoType.body.style(c.textSecondary))
-        CodeInput(state, enabled = !checking, onSubmit = ::redeem)
-        if (error.isNotEmpty()) {
-            Row(verticalAlignment = Alignment.Top) {
-                PhIcon("warning-circle", size = 16.dp, tint = c.danger, weight = IconWeight.Bold)
-                Spacer(Modifier.width(NhakoSpace.s2))
-                BasicText(error, style = NhakoType.footnote.style(c.danger))
+    val title = when (pagerState.currentPage) {
+        0 -> t("code.show.title")
+        1 -> t("code.scan.title")
+        else -> t("code.enter.title")
+    }
+
+    NSheet(
+        visible = visible,
+        title = title,
+        onClose = {
+            app.engine.cancelCode()
+            close()
+        },
+        footer = if (pagerState.currentPage == 2) ({
+            NButton(t("code.enter.connect"), ::redeem, full = true, loading = checking, enabled = state.complete)
+        }) else null,
+    ) {
+        NSegmented(
+            options = listOf(
+                SegmentOption(0, t("code.show.title"), "qr-code"),
+                SegmentOption(1, t("code.scan.title"), "scan"),
+                SegmentOption(2, t("code.enter.title"), "keyboard"),
+            ),
+            value = pagerState.currentPage,
+            onChange = { idx -> scope.launch { pagerState.animateScrollToPage(idx) } },
+        )
+        HorizontalPager(
+            state = pagerState,
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.Top,
+        ) { page ->
+            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(NhakoSpace.s4)) {
+                when (page) {
+                    0 -> ShowCodeContent(app)
+                    1 -> ScanContent(app)
+                    else -> {
+                        BasicText(t("code.enter.body"), style = NhakoType.body.style(c.textSecondary))
+                        CodeInput(state, enabled = !checking, onSubmit = ::redeem)
+                        if (error.isNotEmpty()) {
+                            Row(verticalAlignment = Alignment.Top) {
+                                PhIcon("warning-circle", size = 16.dp, tint = c.danger, weight = IconWeight.Bold)
+                                Spacer(Modifier.width(NhakoSpace.s2))
+                                BasicText(error, style = NhakoType.footnote.style(c.danger))
+                            }
+                        }
+                    }
+                }
             }
         }
     }
+}
+
+@Composable
+private fun ShowCodeContent(app: AppState) {
+    LaunchedEffect(Unit) { if (app.code == null) app.newCode() }
+    BasicText(t("code.show.body"), style = NhakoType.body.style(Nhako.colors.textSecondary))
+    val code = app.code
+    if (code != null) CodeDisplay(app, code)
+    else Box(Modifier.fillMaxWidth().height(232.dp), contentAlignment = Alignment.Center) { Spinner(Nhako.colors.accent, 28.dp) }
 }
 
 @Composable

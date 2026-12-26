@@ -78,6 +78,9 @@ pub struct EngineConfig {
     pub kdf: KdfCost,
     /// How long to keep trying after a connection is lost.
     pub reconnect_for: Duration,
+    /// How long a transfer can sit with zero progress before closing and reconnecting.
+    /// Applies as-is before the first byte moves, and 1.5x once data is flowing.
+    pub stall_timeout: Duration,
     /// How long entering a code keeps looking for the device showing it.
     pub code_lookup_for: Duration,
     /// Tests: resolve addresses from a shared table instead of the network.
@@ -113,6 +116,7 @@ impl EngineConfig {
             beacon: Some(beacon::Config::default()),
             kdf: KdfCost::REAL,
             reconnect_for: Duration::from_secs(60),
+            stall_timeout: Duration::from_secs(10),
             code_lookup_for: Duration::from_secs(20),
             memory_lookup: None,
             test_rate_limit: None,

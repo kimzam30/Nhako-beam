@@ -25,8 +25,55 @@
   import Icon from './Icon.svelte';
   import QrCode from './QrCode.svelte';
   import QrScanner from './QrScanner.svelte';
+  import Segmented from './Segmented.svelte';
   import Sheet from './Sheet.svelte';
   import Toggle from './Toggle.svelte';
+
+  type PairTab = 'showCode' | 'scan' | 'enterCode';
+  const pairTabs = $derived<PairTab[]>(app.isAndroid ? ['showCode', 'scan', 'enterCode'] : ['showCode', 'enterCode']);
+  let pairSwipeX = 0;
+  let pairSwipeY = 0;
+  let pairSwiping = false;
+
+  let pairCaptured = false;
+
+  function pairDown(e: PointerEvent) {
+    if ((e.target as HTMLElement)?.closest('input, textarea')) return;
+    pairSwiping = true;
+    pairCaptured = false;
+    pairSwipeX = e.clientX;
+    pairSwipeY = e.clientY;
+  }
+  function pairMove(e: PointerEvent) {
+    if (!pairSwiping || pairCaptured) return;
+    const dx = e.clientX - pairSwipeX;
+    const dy = e.clientY - pairSwipeY;
+    if (Math.abs(dx) > 12 && Math.abs(dx) > Math.abs(dy)) {
+      pairCaptured = true;
+      try {
+        (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+      } catch {
+        // ignore if capture is unavailable
+      }
+    }
+  }
+  function pairUp(e: PointerEvent) {
+    if (!pairSwiping) return;
+    pairSwiping = false;
+    pairCaptured = false;
+    const dx = e.clientX - pairSwipeX;
+    const dy = e.clientY - pairSwipeY;
+    if (Math.abs(dx) < 48 || Math.abs(dx) < Math.abs(dy)) return;
+    const cur = app.sheet?.kind as PairTab | undefined;
+    const idx = cur ? pairTabs.indexOf(cur) : -1;
+    if (idx < 0) return;
+    const next = pairTabs[idx + (dx < 0 ? 1 : -1)];
+    if (next) switchPairTab(next);
+  }
+  function switchPairTab(tab: PairTab) {
+    app.sheet = { kind: tab };
+    if (tab === 'showCode' && !app.code) void app.newCode();
+  }
 
   // A sheet sliding up or away has a sound. The paired sheet has its own (`matched`, app state).
   let shownKind: string | null = null;
@@ -39,7 +86,9 @@
   });
 
   const close = () => {
-    if (app.sheet?.kind === 'showCode') app.engine.cancelCode();
+    if (app.code && (app.sheet?.kind === 'showCode' || app.sheet?.kind === 'scan' || app.sheet?.kind === 'enterCode')) {
+      app.engine.cancelCode();
+    }
     app.sheet = null;
   };
 
@@ -383,27 +432,47 @@
       <Icon name="caret-right" size={16} />
     </button>
   </Sheet>
-{:else if app.sheet?.kind === 'showCode'}
-  <Sheet title={t('code.show.title')} onclose={close} testid="sheet-show-code">
-    <p class="lede">{t('code.show.body')}</p>
-    {#if app.code}<CodeDisplay code={app.code} />{/if}
-  </Sheet>
-{:else if app.sheet?.kind === 'enterCode'}
-  <Sheet title={t('code.enter.title')} onclose={close} testid="sheet-enter-code">
-    <p class="lede">{t('code.enter.body')}</p>
-    <CodeInput bind:this={codeInput} bind:words disabled={checking} onsubmit={redeem} />
-    {#if codeError}<p class="error" role="alert" in:springIn={{ y: -6, preset: 'snappy' }}><Icon name="warning-circle" size={16} weight="bold" />{codeError}</p>{/if}
-    {#if app.mock}<p class="demo">Prototype: the other device is showing <b>{app.mock.peerCode.join(' ')}</b></p>{/if}
+{:else if app.sheet?.kind === 'showCode' || app.sheet?.kind === 'enterCode' || app.sheet?.kind === 'scan'}
+  {@const pairKind = app.sheet.kind as PairTab}
+  {@const pairTitle = pairKind === 'showCode' ? t('code.show.title') : pairKind === 'scan' ? t('code.scan.title') : t('code.enter.title')}
+  {@const pairTestid = pairKind === 'showCode' ? 'sheet-show-code' : pairKind === 'scan' ? 'sheet-scan' : 'sheet-enter-code'}
+  <Sheet title={pairTitle} onclose={close} testid={pairTestid}>
+    <Segmented
+      label="Pair mode"
+      testid="pair-tabs"
+      value={pairKind}
+      onchange={(v) => switchPairTab(v as PairTab)}
+      options={app.isAndroid
+        ? [
+            { value: 'showCode', label: t('code.show.title'), icon: 'qr-code' },
+            { value: 'scan', label: t('code.scan.title'), icon: 'scan' },
+            { value: 'enterCode', label: t('code.enter.title'), icon: 'keyboard' },
+          ]
+        : [
+            { value: 'showCode', label: t('code.show.title'), icon: 'qr-code' },
+            { value: 'enterCode', label: t('code.enter.title'), icon: 'keyboard' },
+          ]}
+    />
+    <div class="pair-swipe" style="touch-action: pan-y;" data-swipe-x role="presentation" onpointerdown={pairDown} onpointermove={pairMove} onpointerup={pairUp} onpointercancel={() => { pairSwiping = false; pairCaptured = false; }}>
+      {#if pairKind === 'showCode'}
+        <p class="lede">{t('code.show.body')}</p>
+        {#if app.code}<CodeDisplay code={app.code} />{/if}
+      {:else if pairKind === 'scan'}
+        <QrScanner onfound={scanned} />
+      {:else}
+        <p class="lede">{t('code.enter.body')}</p>
+        <CodeInput bind:this={codeInput} bind:words disabled={checking} onsubmit={redeem} />
+        {#if codeError}<p class="error" role="alert" in:springIn={{ y: -6, preset: 'snappy' }}><Icon name="warning-circle" size={16} weight="bold" />{codeError}</p>{/if}
+        {#if app.mock}<p class="demo">Prototype: the other device is showing <b>{app.mock.peerCode.join(' ')}</b></p>{/if}
+      {/if}
+    </div>
     {#snippet footer()}
-      {#if app.isAndroid}<Button variant="secondary" icon="scan" onclick={() => (app.sheet = { kind: 'scan' })}>{t('code.enter.scan')}</Button>{/if}
-      <Button full loading={checking} disabled={!words.every((w) => w.length > 1)} testid="connect" onclick={redeem}>{t('code.enter.connect')}</Button>
-    {/snippet}
-  </Sheet>
-{:else if app.sheet?.kind === 'scan'}
-  <Sheet title={t('code.scan.title')} onclose={close} testid="sheet-scan">
-    <QrScanner onfound={scanned} />
-    {#snippet footer()}
-      <Button variant="secondary" full icon="keyboard" onclick={() => (app.sheet = { kind: 'enterCode' })}>{t('code.scan.type')}</Button>
+      {#if pairKind === 'enterCode'}
+        {#if app.isAndroid}<Button variant="secondary" icon="scan" onclick={() => switchPairTab('scan')}>{t('code.enter.scan')}</Button>{/if}
+        <Button full loading={checking} disabled={!words.every((w) => w.length > 1)} testid="connect" onclick={redeem}>{t('code.enter.connect')}</Button>
+      {:else if pairKind === 'scan'}
+        <Button variant="secondary" full icon="keyboard" onclick={() => switchPairTab('enterCode')}>{t('code.scan.type')}</Button>
+      {/if}
     {/snippet}
   </Sheet>
 {:else if app.sheet?.kind === 'paired' && pairedDevice}

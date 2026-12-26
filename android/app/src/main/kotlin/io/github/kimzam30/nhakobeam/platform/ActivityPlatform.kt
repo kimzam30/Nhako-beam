@@ -55,21 +55,6 @@ class ActivityPlatform(private val activity: ComponentActivity, private val app:
     override fun openLink(url: String) = start(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addCategory(Intent.CATEGORY_BROWSABLE))
     override fun installUpdate(path: String): Result<Unit> = UpdateInstaller.install(activity, path)
 
-    override fun backgroundAllowed(): Boolean =
-        (activity.getSystemService(Context.POWER_SERVICE) as? PowerManager)?.isIgnoringBatteryOptimizations(activity.packageName) ?: true
-
-    // Phones that close apps to save battery (Samsung, Xiaomi and others) leave alone the ones
-    // the owner allowed here. If the prompt is missing, the list of apps opens instead.
-    @SuppressLint("BatteryLife")
-    override fun allowBackground() {
-        val ask = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:${activity.packageName}"))
-        try {
-            activity.startActivity(ask)
-        } catch (e: ActivityNotFoundException) {
-            start(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
-        }
-    }
-
     override fun pickFiles() {
         try {
             picker.launch("*/*")

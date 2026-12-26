@@ -175,11 +175,6 @@
 
     <section class="group" in:springIn={{ delay: stagger(1) }}>
       <h2>{t('settings.section.receiving')}</h2>
-      {#if app.isAndroid}
-        <div class="card always">
-          <Toggle bind:checked={app.alwaysReady} label={t('settings.receive.always')} hint={t('settings.receive.always.hint')} testid="always-ready" />
-        </div>
-      {/if}
       <div class="card stack">
         <div class="field col">
           <span>{t('settings.receive.who')}</span>
@@ -714,8 +709,7 @@
     background: transparent;
     box-shadow: none;
   }
-  .card.lan,
-  .card.always {
+  .card.lan {
     margin-bottom: var(--space-3);
   }
   .update {

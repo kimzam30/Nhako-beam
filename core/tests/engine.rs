@@ -715,12 +715,16 @@ async fn finds_a_newer_version_and_forgets_it_when_turned_off() {
     let mem = MemoryLookup::new();
     let url = format!("http://127.0.0.1:{port}/releases");
     let mut a = Node::with(&mem, "Laptop", None, |c| c.update_url = Some(url.parse().unwrap())).await;
-    let found = a
-        .wait("a newer version", |e| match e {
-            EngineEvent::Update { update: Some(u) } => Some(u.clone()),
-            _ => None,
-        })
-        .await;
+    let found = match a.engine.snapshot().update {
+        Some(u) => u,
+        None => {
+            a.wait("a newer version", |e| match e {
+                EngineEvent::Update { update: Some(u) } => Some(u.clone()),
+                _ => None,
+            })
+            .await
+        }
+    };
     assert_eq!(found.version, "99.0.0");
     assert_eq!(a.engine.snapshot().update, Some(found));
     assert_eq!(a.engine.update_check(), Some(true));

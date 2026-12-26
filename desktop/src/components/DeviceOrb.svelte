@@ -108,7 +108,7 @@
   });
 
   const status = $derived(
-    self ? 'This device' : offline ? 'offline' : asleep ? 'asleep, sending wakes it up' : progress !== null ? `${Math.round(progress * 100)} percent` : waiting ? 'waiting' : device?.trusted ? 'trusted device, ready' : 'ready',
+    self ? 'This device' : offline ? 'offline' : asleep ? 'ready' : progress !== null ? `${Math.round(progress * 100)} percent` : waiting ? 'waiting' : device?.trusted ? 'trusted device, ready' : 'ready',
   );
 </script>
 
@@ -238,9 +238,6 @@
   }
   .offline {
     opacity: 0.4;
-  }
-  .asleep .circle {
-    opacity: 0.7;
   }
   .trusted {
     position: absolute;

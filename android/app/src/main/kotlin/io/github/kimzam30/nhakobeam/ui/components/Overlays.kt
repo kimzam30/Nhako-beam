@@ -38,6 +38,9 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -391,12 +394,14 @@ fun NSheet(
                 // Above the keyboard when a field in the sheet has focus (the code words, a name).
                 .windowInsetsPadding(WindowInsets.navigationBars.union(WindowInsets.ime)),
         ) {
-            // The handle: drag down to close.
-            Box(
-                Modifier.fillMaxWidth().height(28.dp).pointerInput(Unit) {
+            val densityPx = androidx.compose.ui.platform.LocalDensity.current.density
+            // Full header (handle + title bar): drag down anywhere to close.
+            Column(
+                Modifier.fillMaxWidth().pointerInput(onClose) {
                     val tracker = VelocityTracker()
                     detectVerticalDragGestures(
                         onDragStart = { tracker.resetTracking() },
+                        onDragCancel = { scope.launch { offset.animateTo(0f, NhakoMotion.settle.spec()) } },
                         onDragEnd = {
                             val v = tracker.calculateVelocity().y / density
                             if (offset.value > NhakoGesture.sheetDismissFraction || v > NhakoGesture.sheetDismissVelocity) onClose()
@@ -407,16 +412,61 @@ fun NSheet(
                         scope.launch { offset.snapTo((offset.value + dy / heightPx).coerceAtLeast(-0.03f)) }
                     }
                 },
-                contentAlignment = Alignment.Center,
             ) {
-                Box(Modifier.size(36.dp, 5.dp).clip(CircleShape).background(c.fillPressed))
+                Box(Modifier.fillMaxWidth().height(28.dp), contentAlignment = Alignment.Center) {
+                    Box(Modifier.size(36.dp, 5.dp).clip(CircleShape).background(c.fillPressed))
+                }
+                Row(Modifier.padding(start = NhakoSpace.s6, end = NhakoSpace.s3), verticalAlignment = Alignment.CenterVertically) {
+                    BasicText(title, Modifier.weight(1f), style = NhakoType.title2.style(c.textPrimary))
+                    NIconButton("x", t("common.close"), onClose)
+                }
             }
-            Row(Modifier.padding(start = NhakoSpace.s6, end = NhakoSpace.s3), verticalAlignment = Alignment.CenterVertically) {
-                BasicText(title, Modifier.weight(1f), style = NhakoType.title2.style(c.textPrimary))
-                NIconButton("x", t("common.close"), onClose)
+            val bodyScroll = rememberScrollState()
+            val nestedDismiss = remember(onClose, densityPx) {
+                object : NestedScrollConnection {
+                    override fun onPreScroll(
+                        available: androidx.compose.ui.geometry.Offset,
+                        source: NestedScrollSource,
+                    ): androidx.compose.ui.geometry.Offset {
+                        if (source == NestedScrollSource.UserInput && available.y < 0f && offset.value > 0f) {
+                            val next = (offset.value + available.y / heightPx).coerceAtLeast(0f)
+                            val consumedY = (next - offset.value) * heightPx
+                            scope.launch { offset.snapTo(next) }
+                            return androidx.compose.ui.geometry.Offset(0f, consumedY)
+                        }
+                        return androidx.compose.ui.geometry.Offset.Zero
+                    }
+
+                    override fun onPostScroll(
+                        consumed: androidx.compose.ui.geometry.Offset,
+                        available: androidx.compose.ui.geometry.Offset,
+                        source: NestedScrollSource,
+                    ): androidx.compose.ui.geometry.Offset {
+                        if (source == NestedScrollSource.UserInput && available.y > 0f && bodyScroll.value == 0) {
+                            scope.launch { offset.snapTo((offset.value + available.y / heightPx).coerceAtLeast(0f)) }
+                            return androidx.compose.ui.geometry.Offset(0f, available.y)
+                        }
+                        return androidx.compose.ui.geometry.Offset.Zero
+                    }
+
+                    override suspend fun onPreFling(available: androidx.compose.ui.unit.Velocity): androidx.compose.ui.unit.Velocity {
+                        if (offset.value > 0f) {
+                            val vDp = available.y / densityPx
+                            if (offset.value > NhakoGesture.sheetDismissFraction || vDp > NhakoGesture.sheetDismissVelocity) onClose()
+                            else offset.animateTo(0f, NhakoMotion.settle.spec())
+                            return available
+                        }
+                        return androidx.compose.ui.unit.Velocity.Zero
+                    }
+                }
             }
             Column(
-                Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()).padding(horizontal = NhakoSpace.s6).padding(bottom = NhakoSpace.s5),
+                Modifier
+                    .weight(1f, fill = false)
+                    .nestedScroll(nestedDismiss)
+                    .verticalScroll(bodyScroll)
+                    .padding(horizontal = NhakoSpace.s6)
+                    .padding(bottom = NhakoSpace.s5),
                 verticalArrangement = Arrangement.spacedBy(NhakoSpace.s4),
                 content = content,
             )

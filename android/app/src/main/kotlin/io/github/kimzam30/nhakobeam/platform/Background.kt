@@ -36,72 +36,9 @@ class Background(private val context: Context, private val app: AppState, privat
                 // The incoming card shows the requests now.
                 postedRequests.forEach { notifier.cancel(Notifier.requestId(it)) }
                 postedRequests.clear()
-                // A pause lasts until the app is opened again.
-                if (alwaysPaused) {
-                    alwaysPaused = false
-                    syncAlways()
-                }
             }
             updateMulticast()
         }
-
-    /** Paused from the notification: until the app is opened, the tile is tapped or the phone restarts. */
-    private var alwaysPaused = false
-    private var alwaysRunning = false
-    /** Asked Android to start it, and it hasn't yet. */
-    private var alwaysStarting = false
-
-    /** Always ready to receive should be running: set up, switched on in Settings, not paused. */
-    val alwaysWanted: Boolean get() = app.onboarded && app.alwaysReady && !alwaysPaused
-
-    /** Always ready to receive is running (its service is up). */
-    val alwaysOn: Boolean get() = alwaysRunning
-
-    /** Starts or stops [ReceiverService] to match [alwaysWanted]. */
-    fun syncAlways() {
-        val want = alwaysWanted
-        if (want && !alwaysRunning) {
-            try {
-                ContextCompat.startForegroundService(context, Intent(context, ReceiverService::class.java))
-                alwaysRunning = true
-                alwaysStarting = true
-            } catch (e: RuntimeException) {
-                // Android doesn't allow it from here (the app was started in the background for
-                // something else). Boot, an update, the tile or opening the app start it.
-                Log.w("nhako", "Couldn't start always ready to receive: ${e.message}")
-            }
-        } else if (!want && alwaysRunning && !alwaysStarting) {
-            // Still starting: it can't be stopped until it has. It checks when it does, and stops itself.
-            context.stopService(Intent(context, ReceiverService::class.java))
-            alwaysRunning = false
-        }
-        updateMulticast()
-        onReadyChanged()
-    }
-
-    /** Android restarted the service by itself after stopping the app. */
-    fun alwaysStarted() {
-        alwaysRunning = true
-        alwaysStarting = false
-        updateMulticast()
-    }
-
-    fun alwaysStopped() {
-        alwaysRunning = false
-        alwaysStarting = false
-        updateMulticast()
-        onReadyChanged()
-    }
-
-    fun pauseAlways() {
-        alwaysPaused = true
-        syncAlways()
-    }
-
-    fun resumeAlways() {
-        alwaysPaused = false
-        syncAlways()
-    }
 
     private var serviceRunning = false
     /** Asked Android to start it, and it hasn't yet: it can't be stopped until it has. */
@@ -254,6 +191,11 @@ class Background(private val context: Context, private val app: AppState, privat
         if (app.activeTransfers.isEmpty() && !ready) syncService()
     }
 
+    /** Promotes TransferService immediately while a share sheet or activity is still foregrounded. */
+    fun ensureTransferService() {
+        syncService()
+    }
+
     /** Starts the service when files start moving, keeps its notification fresh, stops it after. */
     private fun syncService() {
         val active = app.activeTransfers
@@ -265,6 +207,7 @@ class Background(private val context: Context, private val app: AppState, privat
             }
             notifier.cancel(Notifier.PROGRESS_ID)
             lastStatus = null
+            if (!foreground && app.started) app.engine.setForeground(false)
             updateMulticast()
             return
         }
