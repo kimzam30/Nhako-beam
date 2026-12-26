@@ -17,8 +17,9 @@
   class:bolt-intro={intro}
   style:width="{size}px"
   style:height="{size}px"
-  role="img"
-  aria-label={label}
+  role={label ? 'img' : undefined}
+  aria-label={label || undefined}
+  aria-hidden={label ? undefined : 'true'}
   data-testid={testid}
 >
   {#if framed}

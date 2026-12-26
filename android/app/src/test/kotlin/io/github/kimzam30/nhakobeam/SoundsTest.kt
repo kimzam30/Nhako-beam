@@ -9,6 +9,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.test.core.app.ApplicationProvider
 import io.github.kimzam30.nhakobeam.design.NhakoSound
 import io.github.kimzam30.nhakobeam.engine.FakeEngine
@@ -126,7 +127,7 @@ class SoundsTest {
     @Test fun pauseAndCancelOnATransferPlayTheirOwnSoundsAsOnDesktop() {
         val handler = Handler(Looper.getMainLooper())
         val live = SoundPlayer({ heard += it }, { true }, { handler.post(it) }, { handler.removeCallbacks(it) })
-        val prefs = MemoryPrefs()
+        val prefs = MemoryPrefs().apply { homeStage = io.github.kimzam30.nhakobeam.state.HomeStage.Room }
         val fake = FakeEngine()
         lateinit var app: AppState
         compose.setContent {

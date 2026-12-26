@@ -110,10 +110,10 @@ fun roomSlots(data: RoomData, width: Float, height: Float): List<RoomSlot> {
 /** How many devices this screen's room can hold. */
 fun roomMax(data: RoomData, width: Float, height: Float): Int = roomSlots(data, width, height).size
 
-/** Your picks (or, until you've picked, the first devices) get the first free place that holds them. With none left, a device goes in the rest. */
+/** Online devices take priority; your picks fill slots first, then newly discovered devices fill remaining slots. */
 fun arrangeRoom(devices: List<Device>, picks: Set<String>?, data: RoomData, width: Float, height: Float): RoomLayout {
     val free = roomSlots(data, width, height).toMutableList()
-    val ordered = roomOrder(devices)
+    val ordered = roomOrder(devices).sortedByDescending { it.reachable || it.wakeable }
     val picked = (if (picks == null) ordered else ordered.filter { it.id in picks }).take(free.size)
     // Big things choose first: a PC needs a desk, a phone fits nearly anywhere.
     val room = picked.sortedBy { listOf("desktop", "laptop", "tablet", "phone").indexOf(it.kind.name.lowercase()) }.mapNotNull { d ->

@@ -28,10 +28,33 @@ interface Prefs {
     var roomPicked: Set<String>?
     /** Custom user-rearranged order of device bubbles in Simple Stage. */
     var bubbleOrder: List<String>
+    /** Per-room item-to-device bindings (`roomKey -> (anchorId -> deviceId)`). */
+    var roomBindings: Map<String, Map<String, String>>
+
+    fun setRoomBinding(roomKey: String, anchorId: String, deviceId: String?) {
+        val current = roomBindings.toMutableMap()
+        val roomMap = current[roomKey]?.toMutableMap() ?: mutableMapOf()
+        if (deviceId != null) {
+            // Keep each device bound to at most one room item in this room.
+            roomMap.entries.removeAll { it.value == deviceId }
+            roomMap[anchorId] = deviceId
+        } else {
+            roomMap.remove(anchorId)
+        }
+        if (roomMap.isEmpty()) current.remove(roomKey) else current[roomKey] = roomMap
+        roomBindings = current
+    }
 }
 
 enum class HomeStage { Simple, Room }
-enum class RoomPerson { Boy, Girl }
+enum class RoomPerson(val key: String, val label: String) {
+    Boy("boy", "Lofi Boy"),
+    Girl("girl", "Lofi Girl"),
+    Gamer("gamer", "Bright Gamer"),
+    Sunset("sunset", "Sunset Retro"),
+    Midnight("midnight", "Midnight Blinds"),
+    DevDesk("devdesk", "Night Dev Desk"),
+}
 
 /** Saved in SharedPreferences; the Compose state makes theme and motion switch live. */
 class SharedPrefs(context: Context) : Prefs {
@@ -68,12 +91,19 @@ class SharedPrefs(context: Context) : Prefs {
     override var updateSeen: String?
         get() = sp.getString("updateSeen", null)
         set(v) = sp.edit().putString("updateSeen", v).apply()
-    private var alwaysState by mutableStateOf(sp.getBoolean("alwaysReady", true))
+    private var alwaysState by mutableStateOf(
+        if (!sp.getBoolean("alwaysReadyV22Migrated", false)) {
+            sp.edit().putBoolean("alwaysReady", false).putBoolean("alwaysReadyV22Migrated", true).apply()
+            false
+        } else {
+            sp.getBoolean("alwaysReady", false)
+        },
+    )
     override var alwaysReady: Boolean
         get() = alwaysState
         set(v) {
             alwaysState = v
-            sp.edit().putBoolean("alwaysReady", v).apply()
+            sp.edit().putBoolean("alwaysReady", v).putBoolean("alwaysReadyV22Migrated", true).apply()
         }
     private var stageState by mutableStateOf(runCatching { HomeStage.valueOf(sp.getString("homeStage", null) ?: "Simple") }.getOrDefault(HomeStage.Simple))
     override var homeStage: HomeStage
@@ -106,6 +136,45 @@ class SharedPrefs(context: Context) : Prefs {
             bubbleOrderState = clean
             sp.edit().putString("bubbleOrder", clean.joinToString(",")).apply()
         }
+    private var roomBindingsState by mutableStateOf(parseBindings(sp.getString("roomBindings", null)))
+    override var roomBindings: Map<String, Map<String, String>>
+        get() = roomBindingsState
+        set(v) {
+            roomBindingsState = v
+            sp.edit().putString("roomBindings", encodeBindings(v)).apply()
+        }
+}
+
+private fun parseBindings(raw: String?): Map<String, Map<String, String>> {
+    if (raw.isNullOrBlank()) return emptyMap()
+    return runCatching {
+        val root = org.json.JSONObject(raw)
+        val out = LinkedHashMap<String, Map<String, String>>()
+        val keys = root.keys()
+        while (keys.hasNext()) {
+            val room = keys.next()
+            val inner = root.optJSONObject(room) ?: continue
+            val map = LinkedHashMap<String, String>()
+            val iKeys = inner.keys()
+            while (iKeys.hasNext()) {
+                val anchor = iKeys.next()
+                val dev = inner.optString(anchor, "")
+                if (dev.isNotBlank()) map[anchor] = dev
+            }
+            if (map.isNotEmpty()) out[room] = map
+        }
+        out
+    }.getOrDefault(emptyMap())
+}
+
+private fun encodeBindings(map: Map<String, Map<String, String>>): String {
+    val root = org.json.JSONObject()
+    for ((room, pairs) in map) {
+        val inner = org.json.JSONObject()
+        for ((anchor, dev) in pairs) inner.put(anchor, dev)
+        root.put(room, inner)
+    }
+    return root.toString()
 }
 
 /** For previews and tests. */
@@ -115,9 +184,10 @@ class MemoryPrefs(onboarded: Boolean = true) : Prefs {
     override var motion by mutableStateOf(MotionPref.System)
     override var sounds by mutableStateOf(SoundPref.Soft)
     override var updateSeen: String? = null
-    override var alwaysReady by mutableStateOf(true)
+    override var alwaysReady by mutableStateOf(false)
     override var homeStage by mutableStateOf(HomeStage.Simple)
     override var roomPerson by mutableStateOf(RoomPerson.Boy)
     override var roomPicked by mutableStateOf<Set<String>?>(null)
     override var bubbleOrder by mutableStateOf<List<String>>(emptyList())
+    override var roomBindings by mutableStateOf<Map<String, Map<String, String>>>(emptyMap())
 }

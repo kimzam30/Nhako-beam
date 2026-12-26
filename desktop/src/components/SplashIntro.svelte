@@ -39,10 +39,6 @@
 <div class="intro" style:opacity={cover} style:--blue={brand.blue} aria-hidden="true">
   <div class="lockup">
     <PixelBolt size={120} intro label="Beam" testid="intro-mascot" />
-    <div class="wordmark">
-      <span class="name">Beam</span>
-      <span class="by">by Nhako</span>
-    </div>
   </div>
 </div>
 
@@ -62,35 +58,5 @@
     align-items: center;
     gap: 14px;
     color: #ffffff;
-  }
-  .wordmark {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    gap: 2px;
-    animation: word-in 420ms 120ms ease both;
-  }
-  :global([data-reduced='true']) .wordmark {
-    animation: none;
-  }
-  .name {
-    font-size: 28px;
-    font-weight: 800;
-    letter-spacing: -0.025em;
-  }
-  .by {
-    font-size: 13px;
-    font-weight: 500;
-    opacity: 0.86;
-  }
-  @keyframes word-in {
-    from {
-      opacity: 0;
-      transform: translateY(8px);
-    }
-    to {
-      opacity: 1;
-      transform: translateY(0);
-    }
   }
 </style>

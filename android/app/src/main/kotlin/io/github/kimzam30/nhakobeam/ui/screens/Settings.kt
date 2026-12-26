@@ -16,17 +16,19 @@ import androidx.compose.animation.scaleOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -38,11 +40,15 @@ import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.res.painterResource
+import io.github.kimzam30.nhakobeam.R
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -50,24 +56,17 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.input.key.Key
-import androidx.compose.ui.input.key.KeyEventType
-import androidx.compose.ui.input.key.key
-import androidx.compose.ui.input.key.onPreviewKeyEvent
-import androidx.compose.ui.input.key.type
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.liveRegion
-import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.unit.dp
 import io.github.kimzam30.nhakobeam.design.NhakoHaptic
 import io.github.kimzam30.nhakobeam.design.NhakoMotion
@@ -93,16 +92,12 @@ import io.github.kimzam30.nhakobeam.ui.components.ButtonSize
 import io.github.kimzam30.nhakobeam.ui.components.ButtonVariant
 import io.github.kimzam30.nhakobeam.ui.components.DeviceOrb
 import io.github.kimzam30.nhakobeam.ui.components.NButton
-import io.github.kimzam30.nhakobeam.ui.components.NCard
 import io.github.kimzam30.nhakobeam.ui.components.NIconButton
 import io.github.kimzam30.nhakobeam.ui.components.NSegmented
-import io.github.kimzam30.nhakobeam.ui.components.largeText
 import io.github.kimzam30.nhakobeam.ui.components.NTextField
 import io.github.kimzam30.nhakobeam.ui.components.NToggle
 import io.github.kimzam30.nhakobeam.ui.components.SectionTitle
 import io.github.kimzam30.nhakobeam.ui.components.SegmentOption
-import io.github.kimzam30.nhakobeam.ui.components.pressScale
-import io.github.kimzam30.nhakobeam.ui.components.Separator
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import io.github.kimzam30.nhakobeam.ui.hostOf
 import io.github.kimzam30.nhakobeam.ui.readOwnForm
@@ -111,15 +106,36 @@ import io.github.kimzam30.nhakobeam.ui.theme.Nhako
 import io.github.kimzam30.nhakobeam.ui.theme.PhIcon
 import io.github.kimzam30.nhakobeam.ui.theme.style
 import io.github.kimzam30.nhakobeam.ui.withTap
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
-private enum class SettingsTab(val labelKey: String, val icon: String) {
-    General("settings.tab.general", "gear-six"),
-    Devices("settings.tab.devices", "devices"),
-    Appearance("settings.tab.appearance", "sparkle"),
-    Network("settings.tab.network", "globe-hemisphere-west"),
-    About("settings.tab.about", "info"),
+/** Process-wide cache of small downsampled room thumbnails decoded off the UI thread. */
+private val roomThumbCache = java.util.concurrent.ConcurrentHashMap<String, androidx.compose.ui.graphics.ImageBitmap>()
+
+private enum class SettingsTab(val label: String, val shortLabel: String, val icon: String) {
+    General("General", "General", "gear-six"),
+    Devices("My Circle", "Circle", "devices"),
+    Appearance("Appearance", "Theme", "sparkle"),
+    Advanced("Advanced", "Advanced", "globe-hemisphere-west"),
+}
+
+/** Borderless settings group matching approved Tab 1: separated by space and tonal lift, no boxed borders. */
+@Composable
+private fun SettingsGroup(
+    modifier: Modifier = Modifier,
+    padding: androidx.compose.foundation.layout.PaddingValues = androidx.compose.foundation.layout.PaddingValues(horizontal = NhakoSpace.s2, vertical = NhakoSpace.s1),
+    content: @Composable () -> Unit,
+) {
+    Box(modifier.fillMaxWidth().padding(padding)) {
+        content()
+    }
+}
+
+@Composable
+private fun SettingsSep() {
+    Spacer(Modifier.height(4.dp))
 }
 
 @Composable
@@ -128,61 +144,79 @@ fun SettingsScreen(app: AppState, prefs: Prefs, scroll: androidx.compose.foundat
     BackHandler { app.navigate(Screen.Home) }
     val trusted = app.devices.filter { it.trusted }.sortedBy { it.name }
     val nearbyUntrusted = app.devices.filter { io.github.kimzam30.nhakobeam.state.canTrust(it) }.sortedBy { it.name }
-    var activeTab by rememberSaveable { mutableStateOf(SettingsTab.General) }
+    val pagerState = rememberPagerState(pageCount = { SettingsTab.entries.size })
     val scope = rememberCoroutineScope()
-    LaunchedEffect(activeTab) { scroll.scrollTo(0) }
 
+    val railBg = if (Nhako.dark) c.canvas else c.surface
     Column(
         Modifier.fillMaxSize().background(c.canvas).windowInsetsPadding(WindowInsets.statusBars).windowInsetsPadding(WindowInsets.ime),
-        horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        // Stays put, so Back is always one tap away. Aligned to the same 640.dp column as the cards on tablets.
         Row(
-            Modifier.widthIn(max = 640.dp).fillMaxWidth().padding(horizontal = NhakoSpace.s5).padding(top = NhakoSpace.s3, bottom = NhakoSpace.s2),
+            Modifier.fillMaxWidth().background(railBg).padding(horizontal = NhakoSpace.s4).padding(top = NhakoSpace.s3, bottom = NhakoSpace.s2),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             NIconButton("caret-left", t("settings.back"), { app.navigate(Screen.Home) }, size = 24.dp, weight = IconWeight.Bold)
             BasicText(t("settings.title"), style = NhakoType.title1.style(c.textPrimary))
         }
-        // Horizontal section pill tabs keep Settings focused while preserving comfortable card sizing.
-        Row(
-            Modifier
-                .widthIn(max = 640.dp)
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState())
-                .padding(horizontal = NhakoSpace.s5, vertical = NhakoSpace.s2),
-            horizontalArrangement = Arrangement.spacedBy(NhakoSpace.s2),
-        ) {
-            for (tab in SettingsTab.entries) {
-                val active = activeTab == tab
-                Row(
-                    Modifier
-                        .clip(CircleShape)
-                        .background(if (active) c.accent else c.surface)
-                        .border(1.dp, if (active) c.accent else c.separator, CircleShape)
-                        .selectable(selected = active, role = androidx.compose.ui.semantics.Role.Tab, onClick = withTap { activeTab = tab })
-                        .padding(horizontal = 14.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    PhIcon(tab.icon, size = 15.dp, tint = if (active) c.onAccent else c.textSecondary, weight = if (active) IconWeight.Fill else IconWeight.Duotone)
-                    BasicText(t(tab.labelKey), style = NhakoType.footnote.style(if (active) c.onAccent else c.textSecondary).copy(fontWeight = FontWeight.SemiBold))
-                }
-            }
-        }
-        Column(
-            Modifier.weight(1f).fillMaxWidth().verticalScroll(scroll).windowInsetsPadding(WindowInsets.navigationBars)
-                .padding(horizontal = NhakoSpace.s5).padding(top = NhakoSpace.s3, bottom = NhakoSpace.s9),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-        Column(Modifier.widthIn(max = 640.dp).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(NhakoSpace.s7)) {
-            when (activeTab) {
-            SettingsTab.General -> {
+        Box(Modifier.fillMaxWidth().height(1.dp).background(c.separator))
+
+        BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
+            val isWide = maxWidth >= 700.dp
+
+            @Composable
+            fun PagerContent(modifier: Modifier) {
+                HorizontalPager(
+                    state = pagerState,
+                    modifier = modifier,
+                    beyondViewportPageCount = 0,
+                ) { pageIdx ->
+                    val tab = SettingsTab.entries[pageIdx]
+                    val pageScroll = if (pageIdx == 0) scroll else rememberScrollState()
+                    Column(
+                        Modifier.fillMaxSize().verticalScroll(pageScroll).windowInsetsPadding(WindowInsets.navigationBars)
+                            .padding(horizontal = NhakoSpace.s5).padding(top = NhakoSpace.s3, bottom = NhakoSpace.s9),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                    Column(Modifier.widthIn(max = 640.dp).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(NhakoSpace.s6)) {
+                        when (tab) {
+                        SettingsTab.General -> {
+                        // Personalized Beam Mascot Identity Header (real mascot, no blue tile)
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(NhakoRadius.lg))
+                                .background(c.surface)
+                                .padding(horizontal = NhakoSpace.s4, vertical = NhakoSpace.s3),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(NhakoSpace.s3),
+                        ) {
+                            Image(
+                                painter = painterResource(R.drawable.beam_mascot),
+                                contentDescription = "Beam",
+                                modifier = Modifier.height(42.dp).width(34.dp),
+                            )
+                            Column(Modifier.weight(1f)) {
+                                BasicText(
+                                    app.selfName.ifBlank { t("home.orb.you") },
+                                    style = NhakoType.headline.style(c.textPrimary),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                BasicText(
+                                    when {
+                                        app.alwaysReady -> "My Circle · Always-on listener active"
+                                        app.wakeReady -> "My Circle · Ready via FCM Wake"
+                                        else -> "My Circle · Open app to receive"
+                                    },
+                                    style = NhakoType.footnote.style(c.textSecondary),
+                                )
+                            }
+                        }
             Section(0, t("settings.section.device")) {
-                NCard {
+                SettingsGroup {
                     Column {
                         NameField(app)
-                        Separator()
+                        SettingsSep()
                         Row(Modifier.fillMaxWidth().padding(vertical = NhakoSpace.s4), verticalAlignment = Alignment.CenterVertically) {
                             BasicText(t("settings.device.save"), style = NhakoType.body.style(c.textPrimary))
                             Spacer(Modifier.weight(1f))
@@ -196,8 +230,8 @@ fun SettingsScreen(app: AppState, prefs: Prefs, scroll: androidx.compose.foundat
 
             Section(1, t("settings.section.receiving")) {
                 Column(verticalArrangement = Arrangement.spacedBy(NhakoSpace.s4)) {
-                    NCard { AlwaysReadySetting(app) }
-                    NCard(padding = androidx.compose.foundation.layout.PaddingValues(NhakoSpace.s5)) {
+                    SettingsGroup { AlwaysReadySetting(app) }
+                    SettingsGroup(padding = androidx.compose.foundation.layout.PaddingValues(horizontal = NhakoSpace.s2, vertical = NhakoSpace.s2)) {
                         Column(verticalArrangement = Arrangement.spacedBy(NhakoSpace.s5)) {
                             WhoCanSendSetting(app)
                             Column(verticalArrangement = Arrangement.spacedBy(NhakoSpace.s3)) {
@@ -212,7 +246,7 @@ fun SettingsScreen(app: AppState, prefs: Prefs, scroll: androidx.compose.foundat
                                     app.autoAcceptMaxBytes,
                                     { bytes -> scope.launch { app.setAutoAcceptMaxBytes(bytes) } },
                                 )
-                                BasicText(t("settings.receive.autoLimit.hint"), style = NhakoType.footnote.style(c.textSecondary))
+                                BasicText("Larger files still ask before saving.", style = NhakoType.footnote.style(c.textSecondary))
                             }
                         }
                     }
@@ -232,13 +266,13 @@ fun SettingsScreen(app: AppState, prefs: Prefs, scroll: androidx.compose.foundat
                         NButton(t("settings.circle.sync"), { app.syncCircle() }, variant = ButtonVariant.Secondary, size = ButtonSize.Sm, icon = "arrows-clockwise")
                     }
                 }
-                NCard {
+                SettingsGroup {
                     Column {
                         if (trusted.isEmpty()) {
                             BasicText(t("settings.trusted.empty"), Modifier.padding(vertical = NhakoSpace.s4), style = NhakoType.callout.style(c.textSecondary))
                         }
                         trusted.forEachIndexed { i, d ->
-                            if (i > 0) Separator()
+                            if (i > 0) SettingsSep()
                             Row(Modifier.fillMaxWidth().padding(top = NhakoSpace.s3), verticalAlignment = Alignment.CenterVertically) {
                                 DeviceOrb(d, 40.dp, showName = false)
                                 Spacer(Modifier.width(NhakoSpace.s3))
@@ -256,10 +290,10 @@ fun SettingsScreen(app: AppState, prefs: Prefs, scroll: androidx.compose.foundat
                 if (nearbyUntrusted.isNotEmpty()) {
                     Spacer(Modifier.height(NhakoSpace.s3))
                     SectionTitle(t("settings.trusted.nearby"))
-                    NCard {
+                    SettingsGroup {
                         Column {
                             nearbyUntrusted.forEachIndexed { i, d ->
-                                if (i > 0) Separator()
+                                if (i > 0) SettingsSep()
                                 Row(Modifier.fillMaxWidth().padding(vertical = NhakoSpace.s3), verticalAlignment = Alignment.CenterVertically) {
                                     DeviceOrb(d, 40.dp, showName = false)
                                     Spacer(Modifier.width(NhakoSpace.s3))
@@ -276,90 +310,146 @@ fun SettingsScreen(app: AppState, prefs: Prefs, scroll: androidx.compose.foundat
             }
             }
 
-            SettingsTab.Network -> {
+            SettingsTab.Appearance -> {
+            Section(0, t("settings.section.appearance")) {
+                SettingsGroup(padding = androidx.compose.foundation.layout.PaddingValues(horizontal = NhakoSpace.s2, vertical = NhakoSpace.s2)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(NhakoSpace.s4)) {
+                        Column(verticalArrangement = Arrangement.spacedBy(NhakoSpace.s2)) {
+                            BasicText(t("settings.stage.title"), style = NhakoType.body.style(c.textPrimary))
+                            NSegmented(
+                                listOf(
+                                    SegmentOption(HomeStage.Simple, t("settings.stage.simple"), "lightning"),
+                                    SegmentOption(HomeStage.Room, t("settings.stage.room"), "moon"),
+                                ),
+                                prefs.homeStage, { prefs.homeStage = it },
+                            )
+                        }
+                        if (prefs.homeStage == HomeStage.Room) {
+                            val ctx = LocalContext.current
+                            Column(verticalArrangement = Arrangement.spacedBy(NhakoSpace.s2)) {
+                                BasicText(t("settings.room.title"), style = NhakoType.body.style(c.textPrimary))
+                                val rows = RoomPerson.entries.chunked(3)
+                                Column(verticalArrangement = Arrangement.spacedBy(NhakoSpace.s2)) {
+                                    rows.forEach { rowRooms ->
+                                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(NhakoSpace.s2)) {
+                                            rowRooms.forEach { rp ->
+                                                val selected = prefs.roomPerson == rp
+                                                val bmp by androidx.compose.runtime.produceState<androidx.compose.ui.graphics.ImageBitmap?>(
+                                                    initialValue = roomThumbCache[rp.key],
+                                                    key1 = rp.key,
+                                                ) {
+                                                    if (value != null) return@produceState
+                                                    value = withContext(Dispatchers.IO) {
+                                                        runCatching {
+                                                            val opts = android.graphics.BitmapFactory.Options().apply { inSampleSize = 6 }
+                                                            ctx.assets.open("room-themes/${rp.key}-land.webp").use {
+                                                                android.graphics.BitmapFactory.decodeStream(it, null, opts)?.asImageBitmap()
+                                                            }
+                                                        }.getOrNull()?.also { roomThumbCache[rp.key] = it }
+                                                    }
+                                                }
+                                                Box(
+                                                    Modifier
+                                                        .weight(1f)
+                                                        .height(74.dp)
+                                                        .clip(RoundedCornerShape(NhakoRadius.md))
+                                                        .background(c.surfaceRaised)
+                                                        .then(
+                                                            if (selected) Modifier.border(2.5.dp, androidx.compose.ui.graphics.Color(0xFFFFD447), RoundedCornerShape(NhakoRadius.md))
+                                                            else Modifier
+                                                        )
+                                                        .clickable(onClick = withTap { prefs.roomPerson = rp }),
+                                                ) {
+                                                    bmp?.let { img ->
+                                                        Image(
+                                                            bitmap = img,
+                                                            contentDescription = rp.label,
+                                                            contentScale = ContentScale.Crop,
+                                                            modifier = Modifier.fillMaxSize(),
+                                                        )
+                                                    }
+                                                    Box(
+                                                        Modifier
+                                                            .align(Alignment.BottomCenter)
+                                                            .fillMaxWidth()
+                                                            .background(androidx.compose.ui.graphics.Color(0xC8080A10))
+                                                            .padding(horizontal = 4.dp, vertical = 3.dp),
+                                                        contentAlignment = Alignment.Center,
+                                                    ) {
+                                                        BasicText(
+                                                            rp.label,
+                                                            style = NhakoType.caption.style(androidx.compose.ui.graphics.Color.White).copy(fontWeight = FontWeight.Bold),
+                                                            maxLines = 1,
+                                                            overflow = TextOverflow.Ellipsis,
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        Column(verticalArrangement = Arrangement.spacedBy(NhakoSpace.s2)) {
+                            BasicText(t("settings.appearance.theme"), style = NhakoType.body.style(c.textPrimary))
+                            NSegmented(
+                                listOf(
+                                    SegmentOption(ThemePref.System, t("settings.appearance.theme.system"), "circle-half"),
+                                    SegmentOption(ThemePref.Light, t("settings.appearance.theme.light"), "sun"),
+                                    SegmentOption(ThemePref.Dark, t("settings.appearance.theme.dark"), "moon"),
+                                ),
+                                prefs.theme, { prefs.theme = it },
+                            )
+                        }
+                        Column(verticalArrangement = Arrangement.spacedBy(NhakoSpace.s2)) {
+                            BasicText(t("settings.appearance.sounds"), style = NhakoType.body.style(c.textPrimary))
+                            NSegmented(
+                                listOf(
+                                    SegmentOption(SoundPref.Loud, t("settings.appearance.sounds.loud"), "speaker-high"),
+                                    SegmentOption(SoundPref.Soft, t("settings.appearance.sounds.soft"), "speaker-low"),
+                                    SegmentOption(SoundPref.Off, t("settings.appearance.sounds.off"), "speaker-slash"),
+                                ),
+                                prefs.sounds, { prefs.sounds = it },
+                            )
+                        }
+                        Column(verticalArrangement = Arrangement.spacedBy(NhakoSpace.s2)) {
+                            BasicText(t("settings.appearance.motion"), style = NhakoType.body.style(c.textPrimary))
+                            NSegmented(
+                                listOf(
+                                    SegmentOption(MotionPref.System, t("settings.appearance.motion.system")),
+                                    SegmentOption(MotionPref.Full, t("settings.appearance.motion.full")),
+                                    SegmentOption(MotionPref.Reduced, t("settings.appearance.motion.reduced")),
+                                ),
+                                prefs.motion, { prefs.motion = it },
+                            )
+                        }
+                    }
+                }
+            }
+            }
+
+            SettingsTab.Advanced -> {
             Section(0, t("settings.section.connection")) {
                 Column(verticalArrangement = Arrangement.spacedBy(NhakoSpace.s4)) {
-                    NCard {
+                    SettingsGroup {
                         // Flips at once; goes back if the engine couldn't restart (transfers running).
                         var lan by remember(app.lanDiscovery) { mutableStateOf(app.lanDiscovery) }
                         NToggle(lan, t("settings.network.lan"), { on ->
                             lan = on
                             scope.launch { if (!app.setLanDiscovery(on)) lan = !on }
-                        }, hint = t("settings.network.lan.hint"))
+                        }, hint = "Find devices on the same Wi-Fi")
                     }
-                    NCard(padding = androidx.compose.foundation.layout.PaddingValues(NhakoSpace.s5)) { ConnectionSettings(app) }
+                    SettingsGroup(padding = androidx.compose.foundation.layout.PaddingValues(horizontal = NhakoSpace.s2, vertical = NhakoSpace.s2)) { ConnectionSettings(app) }
                 }
             }
-            }
-
-            SettingsTab.Appearance -> {
-            Section(0, t("settings.section.appearance")) {
-                NCard(padding = androidx.compose.foundation.layout.PaddingValues(NhakoSpace.s5)) {
-                    Column(verticalArrangement = Arrangement.spacedBy(NhakoSpace.s3)) {
-                        BasicText(t("settings.stage.title"), style = NhakoType.body.style(c.textPrimary))
-                        NSegmented(
-                            listOf(
-                                SegmentOption(HomeStage.Simple, t("settings.stage.simple"), "lightning"),
-                                SegmentOption(HomeStage.Room, t("settings.stage.room"), "moon"),
-                            ),
-                            prefs.homeStage, { prefs.homeStage = it },
-                        )
-                        BasicText(t("settings.stage.hint"), style = NhakoType.footnote.style(c.textSecondary))
-                        if (prefs.homeStage == HomeStage.Room) {
-                            Spacer(Modifier.height(NhakoSpace.s3))
-                            BasicText(t("settings.room.title"), style = NhakoType.body.style(c.textPrimary))
-                            NSegmented(
-                                listOf(SegmentOption(RoomPerson.Boy, t("settings.room.boy")), SegmentOption(RoomPerson.Girl, t("settings.room.girl"))),
-                                prefs.roomPerson, { prefs.roomPerson = it },
-                            )
-                            BasicText(t("settings.room.note"), style = NhakoType.footnote.style(c.textSecondary))
-                        }
-                        Spacer(Modifier.height(NhakoSpace.s3))
-                        BasicText(t("settings.appearance.theme"), style = NhakoType.body.style(c.textPrimary))
-                        NSegmented(
-                            listOf(
-                                SegmentOption(ThemePref.System, t("settings.appearance.theme.system"), "circle-half"),
-                                SegmentOption(ThemePref.Light, t("settings.appearance.theme.light"), "sun"),
-                                SegmentOption(ThemePref.Dark, t("settings.appearance.theme.dark"), "moon"),
-                            ),
-                            prefs.theme, { prefs.theme = it },
-                        )
-                        Spacer(Modifier.height(NhakoSpace.s3))
-                        BasicText(t("settings.appearance.motion"), style = NhakoType.body.style(c.textPrimary))
-                        NSegmented(
-                            listOf(
-                                SegmentOption(MotionPref.System, t("settings.appearance.motion.system")),
-                                SegmentOption(MotionPref.Full, t("settings.appearance.motion.full")),
-                                SegmentOption(MotionPref.Reduced, t("settings.appearance.motion.reduced")),
-                            ),
-                            prefs.motion, { prefs.motion = it },
-                        )
-                        BasicText(t("settings.appearance.motion.hint"), style = NhakoType.footnote.style(c.textSecondary))
-                        Spacer(Modifier.height(NhakoSpace.s3))
-                        BasicText(t("settings.appearance.sounds"), style = NhakoType.body.style(c.textPrimary))
-                        NSegmented(
-                            listOf(
-                                SegmentOption(SoundPref.Loud, t("settings.appearance.sounds.loud"), "speaker-high"),
-                                SegmentOption(SoundPref.Soft, t("settings.appearance.sounds.soft"), "speaker-low"),
-                                SegmentOption(SoundPref.Off, t("settings.appearance.sounds.off"), "speaker-slash"),
-                            ),
-                            prefs.sounds, { prefs.sounds = it },
-                        )
-                        BasicText(t("settings.appearance.sounds.hint"), style = NhakoType.footnote.style(c.textSecondary))
-                    }
-                }
-            }
-            }
-
-            SettingsTab.About -> {
-            Section(0, t("settings.about.title")) {
-                NCard {
+            Section(1, t("settings.about.title")) {
+                SettingsGroup {
                     Column {
                         Row(Modifier.fillMaxWidth().padding(vertical = NhakoSpace.s4)) {
                             BasicText(t("settings.about.version", "version" to app.version.ifBlank { io.github.kimzam30.nhakobeam.BuildConfig.VERSION_NAME }), style = NhakoType.body.style(c.textPrimary))
                         }
                         app.update?.let { u ->
-                            Separator()
+                            SettingsSep()
                             val style = NhakoType.body.style(c.accentText).copy(fontWeight = androidx.compose.ui.text.font.FontWeight(600))
                             when (val us = app.updateState) {
                                 is io.github.kimzam30.nhakobeam.state.AppState.UpdateState.Downloading -> {
@@ -405,7 +495,7 @@ fun SettingsScreen(app: AppState, prefs: Prefs, scroll: androidx.compose.foundat
                             }
                         }
                         app.updateCheck?.let { on ->
-                            Separator()
+                            SettingsSep()
                             val checking = app.updateCheckStatus == io.github.kimzam30.nhakobeam.state.AppState.UpdateCheckStatus.Checking
                             Row(
                                 Modifier.fillMaxWidth().clickable(enabled = !checking, role = androidx.compose.ui.semantics.Role.Button, onClick = withTap { app.checkUpdateNow() }).padding(vertical = NhakoSpace.s4),
@@ -423,20 +513,20 @@ fun SettingsScreen(app: AppState, prefs: Prefs, scroll: androidx.compose.foundat
                                         PhIcon("arrow-clockwise", size = 16.dp, tint = c.textSecondary)
                                 }
                             }
-                            Separator()
+                            SettingsSep()
                             NToggle(on, t("settings.about.updates"), { v ->
                                 app.updateCheck = v
                                 scope.launch { if (!app.setUpdateCheck(v)) app.updateCheck = !v }
                             }, hint = t("settings.about.updates.hint"))
                         }
                         app.fingerprint?.let {
-                            Separator()
+                            SettingsSep()
                             Row(Modifier.fillMaxWidth().padding(vertical = NhakoSpace.s4)) {
                                 BasicText(t("settings.about.fingerprint"), Modifier.weight(1f), style = NhakoType.body.style(c.textPrimary))
                                 BasicText(it, style = NhakoType.body.style(c.textSecondary))
                             }
                         }
-                        Separator()
+                        SettingsSep()
                         Column(Modifier.fillMaxWidth().padding(vertical = NhakoSpace.s4), verticalArrangement = Arrangement.spacedBy(NhakoSpace.s1)) {
                             Row {
                                 BasicText(t("settings.about.wake"), Modifier.weight(1f), style = NhakoType.body.style(c.textPrimary))
@@ -444,23 +534,96 @@ fun SettingsScreen(app: AppState, prefs: Prefs, scroll: androidx.compose.foundat
                             }
                             BasicText(t(if (app.wakeReady) "settings.about.wake.on.hint" else "settings.about.wake.off.hint"), style = NhakoType.footnote.style(c.textSecondary))
                         }
-                        Separator()
-                        val press = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+                        SettingsSep()
                         Row(
-                            Modifier.fillMaxWidth().pressScale(press).clickable(press, null, onClick = withTap { app.navigate(Screen.Licenses) }).padding(vertical = NhakoSpace.s4),
+                            Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable(onClick = withTap { app.navigate(Screen.Licenses) }).padding(vertical = NhakoSpace.s4),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             BasicText(t("settings.about.licenses"), Modifier.weight(1f), style = NhakoType.body.style(c.textPrimary))
                             PhIcon("caret-right", size = 16.dp, tint = c.textTertiary)
                         }
-                        Separator()
+                        SettingsSep()
                         DiagnosticsRow(app)
                     }
                 }
             }
             }
             }
-        }
+                    }
+                }
+            }
+            }
+
+            if (isWide) {
+                Row(Modifier.fillMaxSize()) {
+                    Column(
+                        Modifier
+                            .width(260.dp)
+                            .fillMaxHeight()
+                            .background(railBg)
+                            .padding(horizontal = NhakoSpace.s4, vertical = NhakoSpace.s3),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        SettingsTab.entries.forEachIndexed { idx, tab ->
+                            val active = pagerState.currentPage == idx
+                            Row(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(if (active) c.accent.copy(alpha = 0.16f) else androidx.compose.ui.graphics.Color.Transparent)
+                                    .selectable(selected = active, role = androidx.compose.ui.semantics.Role.Tab, onClick = withTap { scope.launch { pagerState.scrollToPage(idx) } })
+                                    .padding(horizontal = 16.dp, vertical = 13.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            ) {
+                                PhIcon(tab.icon, size = 20.dp, tint = if (active) c.accentText else c.textSecondary, weight = if (active) IconWeight.Fill else IconWeight.Duotone)
+                                BasicText(
+                                    tab.label,
+                                    style = NhakoType.body.style(if (active) c.accentText else c.textSecondary).copy(fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                    }
+                    Box(Modifier.width(1.dp).fillMaxHeight().background(c.separator))
+                    PagerContent(Modifier.weight(1f).fillMaxHeight())
+                }
+            } else {
+                Column(Modifier.fillMaxSize()) {
+                    // Phone: 4 equal-width zero-scroll icon+label columns + HorizontalPager swipe below
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .background(railBg)
+                            .padding(horizontal = NhakoSpace.s2, vertical = NhakoSpace.s1),
+                        horizontalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
+                        SettingsTab.entries.forEachIndexed { idx, tab ->
+                            val active = pagerState.currentPage == idx
+                            Column(
+                                Modifier
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(11.dp))
+                                    .background(if (active) c.accent.copy(alpha = 0.16f) else androidx.compose.ui.graphics.Color.Transparent)
+                                    .selectable(selected = active, role = androidx.compose.ui.semantics.Role.Tab, onClick = withTap { scope.launch { pagerState.scrollToPage(idx) } })
+                                    .padding(vertical = 7.dp, horizontal = 2.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(3.dp),
+                            ) {
+                                PhIcon(tab.icon, size = 18.dp, tint = if (active) c.accentText else c.textSecondary, weight = if (active) IconWeight.Fill else IconWeight.Duotone)
+                                BasicText(
+                                    tab.shortLabel,
+                                    style = NhakoType.caption.style(if (active) c.accentText else c.textSecondary).copy(fontWeight = FontWeight.SemiBold),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                    }
+                    PagerContent(Modifier.weight(1f).fillMaxWidth())
+                }
+            }
         }
     }
 }
@@ -471,10 +634,9 @@ private fun DiagnosticsRow(app: AppState) {
     val c = Nhako.colors
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val press = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
     var copied by remember { mutableStateOf(false) }
     Row(
-        Modifier.fillMaxWidth().pressScale(press).clickable(press, null, onClick = withTap {
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable(onClick = withTap {
             scope.launch {
                 val ok = app.copyDiagnostics { text ->
                     val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
@@ -526,10 +688,10 @@ private fun AlwaysReadySetting(app: AppState) {
         onPauseOrDispose {}
     }
     Column {
-        NToggle(app.alwaysReady, t("settings.receive.always"), { app.changeAlwaysReady(it) }, hint = t("settings.receive.always.hint"))
+        NToggle(app.alwaysReady, t("settings.receive.always"), { app.changeAlwaysReady(it) }, hint = "Keep a background listener running (optional).")
         AnimatedVisibility(app.alwaysReady && !allowed, enter = expandVertically(NhakoMotion.smooth.spec()) + fadeIn(), exit = shrinkVertically(tween(NhakoMotion.Duration.fast)) + fadeOut()) {
             Column {
-                Separator()
+                SettingsSep()
                 Row(Modifier.fillMaxWidth().padding(vertical = NhakoSpace.s4), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(NhakoSpace.s1)) {
                         BasicText(t("settings.receive.battery"), style = NhakoType.body.style(c.textPrimary))
@@ -570,23 +732,17 @@ private fun WhoCanSendSetting(app: AppState) {
             label = "who can send hint",
         ) { who ->
             BasicText(
-                t(if (who == WhoCanSend.YourDevices) "settings.receive.who.yours.hint" else "settings.receive.who.everyone.hint"),
+                if (who == WhoCanSend.YourDevices) "Only your trusted Circle and code transfers." else "Anyone nearby can send you a request.",
                 style = NhakoType.footnote.style(c.textSecondary),
             )
         }
     }
 }
 
-/** A settings section that rises in, staggered by [order]. */
+/** A settings section rendered immediately with zero per-tab stagger lag. */
 @Composable
-private fun Section(order: Int, title: String, content: @Composable () -> Unit) {
-    val reduced = Nhako.reducedMotion
-    val enter = remember { Animatable(if (reduced) 1f else 0f) }
-    LaunchedEffect(Unit) {
-        delay((order.coerceAtMost(5) * NhakoMotion.staggerStepMs).toLong())
-        enter.animateTo(1f, NhakoMotion.smooth.spec())
-    }
-    Column(Modifier.graphicsLayer { translationY = (1 - enter.value) * 12.dp.toPx(); alpha = enter.value.coerceIn(0f, 1f) }) {
+private fun Section(@Suppress("UNUSED_PARAMETER") order: Int, title: String, content: @Composable () -> Unit) {
+    Column {
         SectionTitle(title)
         content()
     }
@@ -668,7 +824,7 @@ private fun ConnectionSettings(app: AppState) {
         }
         AnimatedVisibility(own, enter = expandVertically(NhakoMotion.smooth.spec()) + fadeIn(), exit = shrinkVertically(tween(NhakoMotion.Duration.fast)) + fadeOut()) {
             Column(verticalArrangement = Arrangement.spacedBy(NhakoSpace.s3)) {
-                Separator()
+                SettingsSep()
                 if (isSavedOwn && check == null) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Box(Modifier.size(8.dp).clip(CircleShape).background(c.success))
@@ -773,76 +929,74 @@ private fun ResultRow(order: Int, label: String, r: CheckResult, isRelay: Boolea
 }
 
 /**
- * The device name, saved only when you confirm it: the bolt button beside the field, or the
- * keyboard's Done. Escape on a hardware keyboard puts the saved name back. An empty name can't be
- * saved. The button pops in once the name differs from the saved one and flashes a tick on save.
+ * Tap-to-Rename device row + focused modal dialog (zero inline bolt auto-pop, zero Settings reflow).
  */
 @Composable
 private fun NameField(app: AppState) {
     val c = Nhako.colors
-    val reduced = Nhako.reducedMotion
-    var name by remember { mutableStateOf(app.selfName) }
-    var editing by remember { mutableStateOf(false) }
-    var justSaved by remember { mutableStateOf(false) }
-    // The engine can settle the name (first start); follow it unless you are mid-edit.
-    LaunchedEffect(app.selfName) { if (!editing) name = app.selfName }
-    LaunchedEffect(justSaved) { if (justSaved) { delay(1400); justSaved = false } }
-    val clean = name.trim()
-    val changed = clean != app.selfName
-    val empty = clean.isEmpty()
-    val canSave = changed && !empty
-    val save = {
-        if (canSave) {
-            app.renameSelf(clean)
-            name = clean
-            editing = false
-            justSaved = true
+    var open by remember { mutableStateOf(false) }
+    var draft by remember { mutableStateOf(app.selfName) }
+
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .testTag("settings-name")
+            .clip(RoundedCornerShape(12.dp))
+            .clickable(onClick = withTap {
+                draft = app.selfName
+                open = true
+            })
+            .padding(vertical = NhakoSpace.s4),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        BasicText(t("settings.device.name"), style = NhakoType.body.style(c.textPrimary))
+        Spacer(Modifier.weight(1f))
+        BasicText(
+            app.selfName.ifBlank { t("home.orb.you") },
+            style = NhakoType.callout.style(c.accentText).copy(fontWeight = FontWeight.SemiBold),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Spacer(Modifier.width(NhakoSpace.s1))
+        PhIcon("caret-right", size = 16.dp, tint = c.textTertiary)
+    }
+
+    if (open) {
+        val clean = draft.trim()
+        val canSave = clean.isNotEmpty() && clean != app.selfName
+        val confirm = {
+            if (canSave) {
+                app.renameSelf(clean)
+                open = false
+            }
         }
-    }
-    val onChange = { v: String -> name = v.take(32); editing = true; justSaved = false }
-    val escape = Modifier.onPreviewKeyEvent {
-        if (it.key == Key.Escape && it.type == KeyEventType.KeyDown && name != app.selfName) {
-            name = app.selfName; editing = false; true
-        } else false
-    }
-    val button = @Composable {
-        AnimatedVisibility(
-            changed || justSaved,
-            enter = if (reduced) fadeIn(tween(NhakoMotion.Duration.fast)) else scaleIn(NhakoMotion.bouncy.spec(), initialScale = 0.6f) + fadeIn(tween(NhakoMotion.Duration.fast)),
-            exit = if (reduced) fadeOut(tween(NhakoMotion.Duration.fast)) else scaleOut(tween(NhakoMotion.Duration.fast), targetScale = 0.6f) + fadeOut(tween(NhakoMotion.Duration.fast)),
-        ) {
-            val bg by androidx.compose.animation.animateColorAsState(if (justSaved) c.success else if (canSave) c.accent else c.fill, tween(NhakoMotion.Duration.fast), label = "nameOkBg")
-            // On green, the page's ink: white on dark theme's light green is 2.2:1, this is 9:1.
-            val fg = if (justSaved) c.canvas else if (canSave) c.onAccent else c.textDisabled
-            Box(Modifier.padding(start = NhakoSpace.s3).size(48.dp).clip(CircleShape).background(bg)
-                .clickable(enabled = canSave, role = androidx.compose.ui.semantics.Role.Button) { save() }
-                .semantics { contentDescription = t("settings.device.name.save") },
-                contentAlignment = Alignment.Center,
+        androidx.compose.ui.window.Dialog(onDismissRequest = { open = false }) {
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(22.dp))
+                    .background(c.surfaceRaised)
+                    .padding(20.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
-                PhIcon(if (justSaved) "check" else "lightning", size = 20.dp, tint = fg, weight = if (justSaved) IconWeight.Bold else IconWeight.Fill)
+                BasicText("Rename this device", style = NhakoType.headline.style(c.textPrimary))
+                NTextField(
+                    value = draft,
+                    onChange = { draft = it.take(32) },
+                    modifier = Modifier.fillMaxWidth().testTag("settings-name-input"),
+                    capitalize = true,
+                    onDone = confirm,
+                    error = clean.isEmpty(),
+                    label = t("settings.device.name"),
+                )
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                ) {
+                    NButton(t("send.cancel"), { open = false }, variant = ButtonVariant.Secondary, size = ButtonSize.Sm)
+                    NButton(t("settings.device.name.save"), confirm, variant = ButtonVariant.Primary, size = ButtonSize.Sm, enabled = canSave)
+                }
             }
-        }
-    }
-    val note = when { empty -> t("settings.device.name.empty"); justSaved -> t("settings.device.name.saved"); changed -> t("settings.device.name.hint"); else -> "" }
-    val noteColor = when { empty -> c.danger; justSaved -> c.success; else -> c.textSecondary }
-    Column(Modifier.fillMaxWidth().padding(vertical = NhakoSpace.s3), verticalArrangement = Arrangement.spacedBy(NhakoSpace.s2)) {
-        // The label beside the field, or above it when the system font is large.
-        if (largeText()) {
-            BasicText(t("settings.device.name"), style = NhakoType.body.style(c.textPrimary))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                NTextField(name, onChange, Modifier.weight(1f).then(escape), capitalize = true, onDone = save, error = empty, label = t("settings.device.name"))
-                button()
-            }
-        } else {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                BasicText(t("settings.device.name"), style = NhakoType.body.style(c.textPrimary))
-                Spacer(Modifier.width(NhakoSpace.s5))
-                NTextField(name, onChange, Modifier.weight(1f).then(escape), align = androidx.compose.ui.text.style.TextAlign.End, capitalize = true, onDone = save, error = empty, label = t("settings.device.name"))
-                button()
-            }
-        }
-        AnimatedVisibility(note.isNotEmpty(), enter = expandVertically(NhakoMotion.smooth.spec()) + fadeIn(), exit = shrinkVertically(tween(NhakoMotion.Duration.fast)) + fadeOut()) {
-            BasicText(note, Modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite }, style = NhakoType.footnote.style(noteColor).copy(textAlign = androidx.compose.ui.text.style.TextAlign.End))
         }
     }
 }

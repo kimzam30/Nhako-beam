@@ -57,9 +57,14 @@ export function roomSlots(width: number, height: number): RoomSlot[] {
 
 const SIZE_ORDER = ['desktop', 'laptop', 'tablet', 'phone'];
 
-/** Your picks (or, until you've picked, the first devices) get the first free place that holds them. With none left, a device goes in the rest. */
+/** Online devices take priority; your picks fill slots first, then newly discovered devices fill remaining slots. */
 export function arrangeRoom(devices: Device[], picks: string[] | null, width: number, height: number): RoomLayout {
-  const free = roomSlots(width, height), ordered = roomOrder(devices);
+  const free = roomSlots(width, height);
+  const ordered = [...roomOrder(devices)].sort((a, b) => {
+    const aLive = a.reachable || a.wakeable ? 1 : 0;
+    const bLive = b.reachable || b.wakeable ? 1 : 0;
+    return bLive - aLive;
+  });
   const picked = (picks ? ordered.filter((d) => picks.includes(d.id)) : ordered).slice(0, free.length);
   // Big things choose first: a PC needs a desk, a phone fits nearly anywhere.
   const room: RoomSpot[] = [];

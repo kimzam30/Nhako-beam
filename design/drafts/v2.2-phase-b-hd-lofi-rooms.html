@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Beam v2.2 Phase B: 2688px HD Lofi Rooms (All 6 Themes · Native Blended Trophies)</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", sans-serif;
+    background: #06070a; color: #f5f7fb; min-height: 100vh;
+  }
+  .bar {
+    position: sticky; top: 0; z-index: 20;
+    background: rgba(8, 9, 13, 0.92); backdrop-filter: blur(14px);
+    padding: 12px 20px; border-bottom: 1px solid rgba(255,255,255,0.07);
+    display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px;
+  }
+  .title { display: flex; align-items: center; gap: 10px; font-weight: 750; font-size: 14px; }
+  .badge { font-size: 11px; font-weight: 700; padding: 3px 9px; border-radius: 999px; background: rgba(30,120,255,0.18); color: #63a4ff; }
+  .seg { display: inline-flex; background: #13151c; border-radius: 999px; padding: 3px; gap: 2px; }
+  .seg button {
+    border: 0; background: transparent; color: #9ba2b2; font-size: 12px; font-weight: 650;
+    padding: 6px 13px; border-radius: 999px; cursor: pointer;
+  }
+  .seg button.active { background: #1e78ff; color: #fff; }
+  .grid {
+    max-width: 1360px; margin: 0 auto; padding: 24px 20px 44px;
+    display: grid; grid-template-columns: repeat(auto-fit, minmax(380px, 1fr)); gap: 20px;
+  }
+  .grid.port { grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); }
+  .card {
+    background: #101218; border-radius: 20px; overflow: hidden;
+    box-shadow: 0 18px 48px rgba(0,0,0,0.55), 0 0 0 1px rgba(255,255,255,0.07);
+    display: flex; flex-direction: column;
+  }
+  .card img { width: 100%; display: block; object-fit: cover; cursor: zoom-in; }
+  .card.land img { aspect-ratio: 16 / 9; }
+  .card.port img { aspect-ratio: 9 / 16; }
+  .meta { padding: 12px 16px; display: flex; align-items: center; justify-content: space-between; }
+  .meta strong { font-size: 14px; }
+  .meta span { font-size: 11.5px; color: #8c95a8; }
+  .lb {
+    position: fixed; inset: 0; z-index: 40; background: rgba(0,0,0,0.92); backdrop-filter: blur(12px);
+    display: none; place-items: center; padding: 20px; cursor: zoom-out;
+  }
+  .lb.open { display: grid; }
+  .lb img { max-width: 96vw; max-height: 92vh; border-radius: 14px; box-shadow: 0 24px 70px rgba(0,0,0,0.8); }
+</style>
+</head>
+<body>
+<div class="bar">
+  <div class="title">
+    <span>Beam v2.2 Phase B: Crisp 2688px HD Lofi Rooms</span>
+    <span class="badge">2688×1512 Landscape · 1512×2688 Portrait · Native Blended Trophies</span>
+  </div>
+  <div class="seg" id="mode-seg">
+    <button class="active" onclick="setMode('land', this)">Landscape (2688×1512)</button>
+    <button onclick="setMode('port', this)">Phone Portrait (1512×2688)</button>
+  </div>
+</div>
+<div class="grid" id="grid"></div>
+<div class="lb" id="lb" onclick="this.classList.remove('open')"><img id="lb-img" src="" alt="" /></div>
+<script>
+const ROOMS = [
+  { key: 'gamer', name: 'Bright Gamer', note: 'Native blended Beam Mascot Trophy (regenerated)' },
+  { key: 'midnight', name: 'Midnight Blinds', note: 'Untouched HD native neon bolt · zero cutout' },
+  { key: 'boy', name: 'Lofi Boy', note: '2688px HD crisp WebP (q=93)' },
+  { key: 'girl', name: 'Lofi Girl', note: '2688px HD crisp WebP (q=93)' },
+  { key: 'sunset', name: 'Sunset Retro', note: '2688px HD crisp WebP (q=93)' },
+  { key: 'devdesk', name: 'Night Dev Desk', note: '2688px HD crisp WebP (q=93)' },
+];
+let mode = 'land';
+function setMode(m, btn) {
+  mode = m;
+  document.querySelectorAll('#mode-seg button').forEach(b => b.classList.remove('active'));
+  btn.classList.add('active');
+  render();
+}
+function openLb(src) {
+  document.getElementById('lb-img').src = src;
+  document.getElementById('lb').classList.add('open');
+}
+function render() {
+  const g = document.getElementById('grid');
+  g.className = 'grid ' + mode;
+  g.innerHTML = ROOMS.map(r => {
+    const src = `lofi-themes-hd/${r.key}-${mode}.webp?v=2`;
+    return `
+      <div class="card ${mode}">
+        <img src="${src}" alt="${r.name}" onclick="openLb('${src}')" />
+        <div class="meta"><strong>${r.name}</strong><span>${r.note}</span></div>
+      </div>`;
+  }).join('');
+}
+render();
+</script>
+</body>
+</html>

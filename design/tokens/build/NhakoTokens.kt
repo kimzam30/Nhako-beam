@@ -49,9 +49,9 @@ data class NhakoColors(
 
 /** The logo's colors, the same in light and dark (icon, splash, beam glow). */
 object NhakoBrand {
-    val blue = Color(0xFF2F8FFF)
+    val blue = Color(0xFF1E78FF)
     val navy = Color(0xFF1A6FE0)
-    val yellow = Color(0xFFFFD23F)
+    val yellow = Color(0xFFFFD447)
 }
 
 object NhakoPalette {
@@ -86,34 +86,34 @@ object NhakoPalette {
         beamTrack = Color(0x1F2F8FFF),
     )
     val Dark = NhakoColors(
-        canvas = Color(0xFF0D0E11),
-        surface = Color(0xFF16181C),
-        surfaceRaised = Color(0xFF1E2126),
-        surfaceSunken = Color(0xFF090A0C),
-        fill = Color(0xFF262A31),
-        fillPressed = Color(0xFF2F343C),
+        canvas = Color(0xFF050608),
+        surface = Color(0xFF101218),
+        surfaceRaised = Color(0xFF181B24),
+        surfaceSunken = Color(0xFF000000),
+        fill = Color(0xFF1D212B),
+        fillPressed = Color(0xFF252A36),
         separator = Color(0x14FFFFFF),
-        textPrimary = Color(0xFFF1F2F4),
-        textSecondary = Color(0xFFA6ACB8),
-        textTertiary = Color(0xFF8F96A3),
-        textDisabled = Color(0xFF555B66),
+        textPrimary = Color(0xFFF5F7FB),
+        textSecondary = Color(0xFFA6ADBC),
+        textTertiary = Color(0xFF8D95A5),
+        textDisabled = Color(0xFF555C69),
         accent = Color(0xFF1A6FE0),
         accentPressed = Color(0xFF1559B8),
-        accentSubtle = Color(0xFF12263F),
-        accentText = Color(0xFF7DB8FF),
+        accentSubtle = Color(0xFF0F223D),
+        accentText = Color(0xFF6BB2FF),
         onAccent = Color(0xFFFFFFFF),
-        success = Color(0xFF4CC487),
-        successSubtle = Color(0xFF12271C),
-        warning = Color(0xFFF0A63C),
+        success = Color(0xFF34D399),
+        successSubtle = Color(0xFF0E261D),
+        warning = Color(0xFFF5B041),
         warningSubtle = Color(0xFF2B1F0C),
         danger = Color(0xFFFF6B6B),
         dangerSubtle = Color(0xFF2E1414),
         onDanger = Color(0xFF1A0505),
-        focusRing = Color(0xFF7DB8FF),
-        scrim = Color(0xA3000000),
+        focusRing = Color(0xFF6BB2FF),
+        scrim = Color(0xB8000000),
         beamCore = Color(0xFF4DA0FF),
-        beamGlow = Color(0x4D4DA0FF),
-        beamTrack = Color(0x244DA0FF),
+        beamGlow = Color(0x4D1E78FF),
+        beamTrack = Color(0x241E78FF),
     )
 }
 

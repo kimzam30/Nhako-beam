@@ -16,6 +16,6 @@
         <item name="android:backgroundDimEnabled">false</item>
         <item name="android:windowAnimationStyle">@null</item>
     </style>
-    <color name="canvas">#F4F5F7</color>
-    <color name="icon_background">#3F86F0</color>
+    <color name="canvas">#000000</color>
+    <color name="icon_background">#1E78FF</color>
 </resources>

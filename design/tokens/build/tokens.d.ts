@@ -32,41 +32,41 @@ export declare const color: {
     readonly beamTrack: "#2F8FFF1F";
   };
   readonly dark: {
-    readonly canvas: "#0D0E11";
-    readonly surface: "#16181C";
-    readonly surfaceRaised: "#1E2126";
-    readonly surfaceSunken: "#090A0C";
-    readonly fill: "#262A31";
-    readonly fillPressed: "#2F343C";
+    readonly canvas: "#050608";
+    readonly surface: "#101218";
+    readonly surfaceRaised: "#181B24";
+    readonly surfaceSunken: "#000000";
+    readonly fill: "#1D212B";
+    readonly fillPressed: "#252A36";
     readonly separator: "#FFFFFF14";
-    readonly textPrimary: "#F1F2F4";
-    readonly textSecondary: "#A6ACB8";
-    readonly textTertiary: "#8F96A3";
-    readonly textDisabled: "#555B66";
+    readonly textPrimary: "#F5F7FB";
+    readonly textSecondary: "#A6ADBC";
+    readonly textTertiary: "#8D95A5";
+    readonly textDisabled: "#555C69";
     readonly accent: "#1A6FE0";
     readonly accentPressed: "#1559B8";
-    readonly accentSubtle: "#12263F";
-    readonly accentText: "#7DB8FF";
+    readonly accentSubtle: "#0F223D";
+    readonly accentText: "#6BB2FF";
     readonly onAccent: "#FFFFFF";
-    readonly success: "#4CC487";
-    readonly successSubtle: "#12271C";
-    readonly warning: "#F0A63C";
+    readonly success: "#34D399";
+    readonly successSubtle: "#0E261D";
+    readonly warning: "#F5B041";
     readonly warningSubtle: "#2B1F0C";
     readonly danger: "#FF6B6B";
     readonly dangerSubtle: "#2E1414";
     readonly onDanger: "#1A0505";
-    readonly focusRing: "#7DB8FF";
-    readonly scrim: "#000000A3";
+    readonly focusRing: "#6BB2FF";
+    readonly scrim: "#000000B8";
     readonly beamCore: "#4DA0FF";
-    readonly beamGlow: "#4DA0FF4D";
-    readonly beamTrack: "#4DA0FF24";
+    readonly beamGlow: "#1E78FF4D";
+    readonly beamTrack: "#1E78FF24";
   };
 };
 
 export declare const brand: {
-  readonly blue: "#2F8FFF";
+  readonly blue: "#1E78FF";
   readonly navy: "#1A6FE0";
-  readonly yellow: "#FFD23F";
+  readonly yellow: "#FFD447";
 };
 
 export declare const font: {

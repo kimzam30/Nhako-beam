@@ -38,6 +38,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
@@ -98,13 +99,18 @@ import io.github.kimzam30.nhakobeam.design.NhakoMotion
 import io.github.kimzam30.nhakobeam.design.NhakoRadius
 import io.github.kimzam30.nhakobeam.design.NhakoSpace
 import io.github.kimzam30.nhakobeam.design.NhakoType
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.text.font.FontWeight
 import io.github.kimzam30.nhakobeam.model.Device
+import io.github.kimzam30.nhakobeam.model.DeviceKind
 import io.github.kimzam30.nhakobeam.model.TransferStatus
 import io.github.kimzam30.nhakobeam.stage.RoomData
 import io.github.kimzam30.nhakobeam.stage.RoomLayout
 import io.github.kimzam30.nhakobeam.stage.RoomRect
 import io.github.kimzam30.nhakobeam.stage.RoomSpot
 import io.github.kimzam30.nhakobeam.stage.RoomTagAt
+import io.github.kimzam30.nhakobeam.stage.RoomThemes
 import io.github.kimzam30.nhakobeam.stage.deviceArt
 import io.github.kimzam30.nhakobeam.stage.fitRoom
 import io.github.kimzam30.nhakobeam.stage.roomTags
@@ -148,8 +154,8 @@ private class RoomPixels(val k: Float, val ox: Float, val oy: Float) {
     fun y(w: Float) = oy + w * k
 }
 
-/** Bounded by kilobytes (16 MB max) rather than bitmap count to prevent RAM bloat on mobile. */
-private val roomBitmapCache = object : android.util.LruCache<String, ImageBitmap>(16 * 1024) {
+/** Bounded by kilobytes (28 MB max so 2688x1512 HD WebP stays cached cleanly without churn). */
+private val roomBitmapCache = object : android.util.LruCache<String, ImageBitmap>(28 * 1024) {
     override fun sizeOf(key: String, value: ImageBitmap): Int =
         ((value.width.toLong() * value.height.toLong() * 4L) / 1024L).toInt().coerceAtLeast(1)
 }
@@ -193,81 +199,331 @@ private fun Art(image: ImageBitmap?, f: RoomPixels, r: RoomRect, h: Float = r.h,
     )
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun RoomStage(app: AppState, layout: RoomLayout, data: RoomData, onPick: (String) -> Unit) {
+fun RoomStage(
+    app: AppState,
+    layout: RoomLayout,
+    data: RoomData,
+    selecting: Boolean = false,
+    onSelectingChange: (Boolean) -> Unit = {},
+    selectedIds: Set<String> = emptySet(),
+    onSelectedIdsChange: (Set<String>) -> Unit = {},
+    onPick: (String) -> Unit,
+) {
     val reduced = Nhako.reducedMotion
-    val who = if (app.prefs.roomPerson == RoomPerson.Girl) "girl" else "boy"
-    val moving = app.activeTransfers.firstOrNull { it.status == TransferStatus.Transferring || it.status == TransferStatus.Connecting || it.status == TransferStatus.Reconnecting }
+    val view = LocalView.current
+    val theme = remember(app.prefs.roomPerson) { RoomThemes.of(app.prefs.roomPerson) }
+    val recede by animateFloatAsState(if (app.sheet != null && !reduced) 0.96f else 1f, NhakoMotion.smooth.spec(), label = "recede")
 
-    // A second clock for what never stops. Tests don't run endless animations, so they draw it once.
-    var clock by remember { mutableFloatStateOf(0f) }
-    // Sleeping in a quiet room is slow: fewer frames while nothing moves, for the battery.
-    val busy = moving != null
-    // After a quiet while (AppState.still) or when a sheet/request covers the room, hold still.
-    val still = Nhako.still
-    val covered = app.sheet != null || app.requests.isNotEmpty()
-    LaunchedEffect(reduced, busy, still, covered) {
-        if (reduced || still || covered) return@LaunchedEffect
-        while (true) {
-            androidx.compose.animation.core.withInfiniteAnimationFrameMillis { ms -> clock = ms / 1000f }
-            delay(if (busy) 32L else 66L)
+    val orderedDevices = remember(layout.room, layout.rest) {
+        (layout.room.map { it.device } + layout.rest).sortedWith(
+            compareByDescending<Device> { it.reachable || it.wakeable }.thenBy { it.name.lowercase() }
+        )
+    }
+    val sendableCount = remember(orderedDevices) { orderedDevices.count { it.reachable || it.wakeable } }
+    var assignMode by remember { mutableStateOf(false) }
+    LaunchedEffect(selecting, sendableCount) {
+        if (selecting && sendableCount < 2) {
+            onSelectingChange(false)
+            onSelectedIdsChange(emptySet())
         }
     }
-    val awake by animateFloatAsState(if (moving != null) 1f else 0f, if (reduced) tween(1) else spring(dampingRatio = 0.72f, stiffness = 90f), label = "awake")
-    val lit by animateFloatAsState(if (moving != null) 1f else 0f, if (reduced) tween(1) else spring(dampingRatio = 1f, stiffness = 120f), label = "lit")
-    // Like a sheet on iOS: whatever opens over the room pushes it back a little.
-    val recede by animateFloatAsState(if (app.sheet != null && !reduced) 0.955f else 1f, NhakoMotion.smooth.spec(), label = "recede")
 
-    val parts = listOf("under", "torso", "head", "over", "chair").map { roomImage("$who-$it") }
-    val bolt = roomImage("bolt-lit")
-    val front = roomImage("front-$who")
+    BoxWithConstraints(Modifier.fillMaxSize().background(RoomNight).testTag("radar")) {
+        val isPortrait = maxHeight > maxWidth
+        val isPhone = maxWidth < 600.dp
+        val assetStem = (if (isPortrait) theme.portAsset else theme.landAsset).removeSuffix(".webp")
+        val anchors = if (isPortrait) theme.itemsPort else theme.itemsLand
+        val bgBitmap = roomImage(assetStem)
+        val appear by animateFloatAsState(if (bgBitmap != null) 1f else 0f, tween(if (reduced) 1 else 360), label = "appear")
+        val wDp = maxWidth
+        val hDp = maxHeight
 
-    BoxWithConstraints(Modifier.fillMaxSize()) {
-        val density = LocalDensity.current.density
-        val screenWidth = maxWidth.value
-        val fitted = fitRoom(data, screenWidth, maxHeight.value)
-        val f = RoomPixels(fitted.k * density, fitted.ox * density, fitted.oy * density)
-        val room = roomImage("room-$who-${fitted.view}")
-        val appear by animateFloatAsState(if (room != null) 1f else 0f, tween(if (reduced) 1 else 420), label = "appear")
-        Box(Modifier.fillMaxSize().background(RoomNight).graphicsLayer { alpha = appear; scaleX = recede; scaleY = recede }) {
-            Art(room, f, data.views.getValue(fitted.view))
-            // Rain falls behind the window's frame, curtains and sill, so it only shows through the glass.
-            RoomRain(data, f, { clock }, reduced)
-            Art(front, f, data.front)
-            // Devices stand on furniture behind the person, so they're drawn first, farthest first.
-            for (spot in layout.room.sortedByDescending { it.z }) key(spot.device.id) { RoomDevice(app, spot, f, data, onPick) }
-            val p = data.person
-            val origin = TransformOrigin(0.5f, 1f)
-            val breathNow = { if (reduced) 0f else (sin(clock * 2f * PI.toFloat() / 4.2f) + 1f) / 2f * (1f - awake) }
-            Art(parts[0], f, p)
-            val body: GraphicsLayerScope.() -> Unit = {
-                transformOrigin = origin
-                scaleY = 1f + 0.016f * breathNow()
-                translationY = -10f * awake * f.k
+        // Resolve anchor -> device map: honor persisted per-room bindings first, then auto-fill remaining devices.
+        val roomKey = theme.person.key
+        val explicitBindings = app.prefs.roomBindings[roomKey].orEmpty()
+        val anchorDeviceMap = remember(orderedDevices, anchors, explicitBindings) {
+            val byId = orderedDevices.associateBy { it.id }
+            val result = LinkedHashMap<String, Device>()
+            val usedDevices = HashSet<String>()
+            for (anchor in anchors) {
+                val boundId = explicitBindings[anchor.id]
+                val dev = if (boundId != null) byId[boundId] else null
+                if (dev != null && usedDevices.add(dev.id)) {
+                    result[anchor.id] = dev
+                }
             }
-            Art(parts[1], f, p, layer = body)
-            Art(parts[2], f, p) {
-                transformOrigin = TransformOrigin((745f - p.x) / p.w, (561f - p.y) / p.h)
-                // 4 above the shoulders and hood at most, as desktop: more showed the boy's neck far too long.
-                translationY = (-5f * breathNow() - 14f * awake) * f.k
-                rotationZ = -3f * awake
+            val unbound = orderedDevices.filter { it.id !in usedDevices }
+            var uIdx = 0
+            for (anchor in anchors) {
+                if (uIdx >= unbound.size) break
+                if (anchor.id !in result) {
+                    result[anchor.id] = unbound[uIdx++]
+                }
             }
-            Art(parts[3], f, p, layer = body)
-            Art(parts[4], f, p)
-            val b = data.boltLit
-            val u = data.bolt.size / b.unit
-            Art(bolt, f, RoomRect(data.bolt.x + b.x * u, data.bolt.y + b.y * u, b.w * u)) {
-                alpha = lit
-                transformOrigin = TransformOrigin(0.42f, 0.7f)
-                val pulse = 1f + 0.05f * lit * (if (reduced) 0f else (sin(clock * 5.7f) + 1f) / 2f)
-                scaleX = pulse
-                scaleY = pulse
+            result
+        }
+
+        Box(Modifier.fillMaxSize().graphicsLayer { alpha = appear; scaleX = recede; scaleY = recede }) {
+            if (bgBitmap != null) {
+                Image(
+                    bitmap = bgBitmap,
+                    contentDescription = theme.person.label,
+                    contentScale = ContentScale.Crop,
+                    filterQuality = FilterQuality.Medium,
+                    modifier = Modifier.fillMaxSize(),
+                )
             }
-            val target = moving?.let { m -> layout.room.firstOrNull { it.device.id == m.deviceId } }
-            RoomMotion(data, f, { clock }, { awake }, { lit }, target, reduced)
-            // Names last, so no device ever covers one.
-            val tags = roomTags(data, layout.room, fitted, screenWidth)
-            for (spot in layout.room) key(spot.device.id) { RoomTag(app, spot, tags.first { it.id == spot.device.id }, data) }
+            // Subtle top/bottom vignette for clean chrome legibility
+            Box(
+                Modifier.fillMaxSize().background(
+                    Brush.verticalGradient(
+                        0.0f to Color(0x7A080A10),
+                        0.20f to Color.Transparent,
+                        0.64f to Color.Transparent,
+                        1.0f to Color(0xCC080A10),
+                    )
+                )
+            )
+
+            // Top-right controls: Room Items bind mode + Multi-Send Select toggle
+            Row(
+                Modifier
+                    .align(Alignment.TopEnd)
+                    .windowInsetsPadding(WindowInsets.statusBars)
+                    .padding(top = 62.dp, end = NhakoSpace.s4),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (selecting && selectedIds.isNotEmpty() && !assignMode) {
+                    Box(
+                        Modifier
+                            .clip(CircleShape)
+                            .background(Color(0xCC0C0F18))
+                            .padding(horizontal = 12.dp, vertical = 6.dp),
+                    ) {
+                        BasicText(
+                            "${selectedIds.size} selected",
+                            style = NhakoType.footnote.style(Color.White).copy(fontWeight = FontWeight.SemiBold),
+                        )
+                    }
+                }
+                Box(
+                    Modifier
+                        .clip(CircleShape)
+                        .background(if (assignMode) Color(0xFFFFD447) else Color(0xC40C0F18))
+                        .clickable(role = Role.Button) {
+                            NhakoHaptic.ButtonPress.perform(view)
+                            assignMode = !assignMode
+                            if (assignMode && selecting) {
+                                onSelectingChange(false)
+                                onSelectedIdsChange(emptySet())
+                            }
+                        }
+                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                ) {
+                    BasicText(
+                        if (assignMode) "Done" else "Room Items",
+                        style = NhakoType.footnote.style(if (assignMode) Color(0xFF151209) else Color.White).copy(fontWeight = FontWeight.Bold),
+                    )
+                }
+                if (sendableCount >= 2 && !assignMode) {
+                    Box(
+                        Modifier
+                            .clip(CircleShape)
+                            .background(if (selecting) Color(0xFFFFD447) else Color(0xC40C0F18))
+                            .clickable(role = Role.Button) {
+                                if (selecting) {
+                                    onSelectingChange(false)
+                                    onSelectedIdsChange(emptySet())
+                                } else {
+                                    onSelectingChange(true)
+                                }
+                            }
+                            .padding(horizontal = 13.dp, vertical = 6.dp),
+                    ) {
+                        BasicText(
+                            if (selecting) "Done" else "Select",
+                            style = NhakoType.footnote.style(if (selecting) Color(0xFF151209) else Color.White).copy(fontWeight = FontWeight.Bold),
+                        )
+                    }
+                }
+            }
+
+            if (assignMode) {
+                Box(
+                    Modifier
+                        .align(Alignment.TopCenter)
+                        .windowInsetsPadding(WindowInsets.statusBars)
+                        .padding(top = 104.dp)
+                        .clip(CircleShape)
+                        .background(Color(0xD90A0D16))
+                        .padding(horizontal = 14.dp, vertical = 6.dp),
+                ) {
+                    BasicText(
+                        "Tap any room item to assign or clear a device",
+                        style = NhakoType.caption.style(Color(0xFFFFD447)).copy(fontWeight = FontWeight.SemiBold),
+                    )
+                }
+            }
+
+            // Unified >= 48dp clickable Lofi nodes: always-visible glowing anchor ring + attached pill in ONE target
+            for (anchor in anchors) {
+                val device = anchorDeviceMap[anchor.id]
+                if (!assignMode && device == null) continue
+                key(anchor.id, device?.id ?: "empty") {
+                    val usable = device != null && (device.reachable || device.wakeable)
+                    val isSelected = !assignMode && selecting && device != null && device.id in selectedIds
+                    val cxFrac = ((anchor.l + anchor.w / 2f) / 100f).coerceIn(0.08f, 0.92f)
+                    val cyFrac = ((anchor.t + anchor.h / 2f) / 100f).coerceIn(0.14f, 0.84f)
+                    val kindIcon = when (device?.kind) {
+                        DeviceKind.Phone -> "device-mobile"
+                        DeviceKind.Tablet -> "device-tablet"
+                        DeviceKind.Desktop -> "desktop-tower"
+                        DeviceKind.Laptop -> "laptop"
+                        null -> "sparkle"
+                    }
+                    val pillLabel = when {
+                        assignMode && device != null -> "${device.name} · ${anchor.label}"
+                        assignMode -> "+ ${anchor.label}"
+                        else -> device!!.name
+                    }
+                    val pillActive = isSelected || (assignMode && device != null)
+                    val cueColor = when {
+                        pillActive -> Color(0xFFFFD447)
+                        assignMode -> Color(0xFF7CC0FF)
+                        usable -> Color(0xFF4DA0FF)
+                        else -> Color(0xFF8D95A5)
+                    }
+
+                    @Composable
+                    fun AnchorCue() {
+                        Box(
+                            Modifier
+                                .size(24.dp)
+                                .clip(CircleShape)
+                                .background(cueColor.copy(alpha = if (pillActive) 0.34f else 0.24f))
+                                .border(1.5.dp, cueColor.copy(alpha = 0.85f), CircleShape),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Box(
+                                Modifier
+                                    .size(9.dp)
+                                    .clip(CircleShape)
+                                    .background(if (pillActive) Color(0xFFFFD447) else Color.White),
+                            )
+                        }
+                    }
+
+                    @Composable
+                    fun DevicePill() {
+                        Row(
+                            Modifier
+                                .widthIn(max = 220.dp)
+                                .shadow(8.dp, CircleShape)
+                                .clip(CircleShape)
+                                .background(if (pillActive) Color(0xFFFFD447) else Color(0xE00A0D16))
+                                .border(
+                                    1.dp,
+                                    if (pillActive) Color(0xFFFFD447) else Color.White.copy(alpha = 0.16f),
+                                    CircleShape,
+                                )
+                                .padding(
+                                    horizontal = if (isPhone) 11.dp else 10.dp,
+                                    vertical = if (isPhone) 6.dp else 5.dp,
+                                ),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        ) {
+                            if (selecting && !assignMode) {
+                                Box(
+                                    Modifier
+                                        .size(15.dp)
+                                        .clip(CircleShape)
+                                        .background(if (isSelected) Color(0xFF151209) else Color.Transparent)
+                                        .border(1.5.dp, if (isSelected) Color(0xFF151209) else Color.White.copy(alpha = 0.65f), CircleShape),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    if (isSelected) PhIcon("check", size = 9.dp, tint = Color(0xFFFFD447), weight = IconWeight.Bold)
+                                }
+                            }
+                            PhIcon(
+                                kindIcon,
+                                size = if (isPhone) 14.dp else 13.dp,
+                                tint = if (pillActive) Color(0xFF151209) else Color(0xFF7CC0FF),
+                            )
+                            BasicText(
+                                pillLabel,
+                                style = (if (isPhone) NhakoType.footnote else NhakoType.caption)
+                                    .style(if (pillActive) Color(0xFF151209) else Color.White)
+                                    .copy(fontSize = if (isPhone) 12.5.sp else 12.sp, fontWeight = FontWeight.Bold),
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+
+                    // Single unified clickable node (>= 56dp touch target) centered at (cxFrac, cyFrac) and clamped in-bounds
+                    Column(
+                        Modifier
+                            .layout { measurable, constraints ->
+                                val placeable = measurable.measure(constraints.copy(minWidth = 0, minHeight = 0))
+                                val parentW = constraints.maxWidth
+                                val parentH = constraints.maxHeight
+                                val padPx = 8.dp.roundToPx()
+                                val targetX = (parentW * cxFrac - placeable.width / 2f).roundToInt()
+                                    .coerceIn(padPx, (parentW - placeable.width - padPx).coerceAtLeast(padPx))
+                                val targetY = (parentH * cyFrac - placeable.height / 2f).roundToInt()
+                                    .coerceIn(padPx, (parentH - placeable.height - padPx).coerceAtLeast(padPx))
+                                layout(0, 0) {
+                                    placeable.placeRelative(targetX, targetY)
+                                }
+                            }
+                            .graphicsLayer { alpha = if (!assignMode && !usable) 0.52f else 1f }
+                            .testTag(if (device != null) "orb-${device.id}" else "room-item-${anchor.id}")
+                            .clip(RoundedCornerShape(18.dp))
+                            .combinedClickable(
+                                enabled = assignMode || usable,
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null,
+                                onClick = {
+                                    NhakoHaptic.ButtonPress.perform(view)
+                                    if (assignMode) {
+                                        if (orderedDevices.isEmpty()) return@combinedClickable
+                                        val curIdx = if (device != null) orderedDevices.indexOfFirst { it.id == device.id } else -1
+                                        val nextDev = when {
+                                            curIdx < 0 -> orderedDevices.firstOrNull { d -> anchorDeviceMap.values.none { it.id == d.id } } ?: orderedDevices.first()
+                                            curIdx + 1 < orderedDevices.size -> orderedDevices[curIdx + 1]
+                                            else -> null
+                                        }
+                                        app.prefs.setRoomBinding(roomKey, anchor.id, nextDev?.id)
+                                    } else if (device != null && usable) {
+                                        if (selecting) {
+                                            val next = if (device.id in selectedIds) selectedIds - device.id else selectedIds + device.id
+                                            onSelectedIdsChange(next)
+                                        } else {
+                                            onPick(device.id)
+                                        }
+                                    }
+                                },
+                                onLongClick = { if (device != null) app.sheet = Sheet.DeviceSheet(device.id) },
+                            )
+                            .padding(horizontal = 6.dp, vertical = 6.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(5.dp),
+                    ) {
+                        if (anchor.tagTop) {
+                            DevicePill()
+                            AnchorCue()
+                        } else {
+                            AnchorCue()
+                            DevicePill()
+                        }
+                    }
+                }
+            }
         }
     }
 }

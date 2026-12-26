@@ -78,12 +78,10 @@ It's an open alternative to apps like Blip.
 <td valign="top">
 
 #### Android
-- **Always ready to receive**, from the moment the phone starts, with a quiet notification.
+- **Zero-battery silent wake (RM0)**: off by default so no persistent notification or 24/7 background service runs. When another Circle device sends a file while Beam is closed, an empty high-priority push via Cloudflare Worker + FCM wakes Beam silently to receive ([wake/README.md](wake/README.md)). Optional **Always ready to receive** listener is also available in Settings.
 - **Quick Send**: share files, photos, or text from any app and pick one or multiple devices immediately without leaving your current app.
-- A **Receive** tile in Quick Settings.
-- Shrunk R8 release builds, one APK per ABI (~21 MB on arm64).
-- Optional RM0 push wake-up (Cloudflare Worker + FCM), so your Circle can reach your phone while closed
-  ([wake/README.md](wake/README.md)).
+- A **Receive** tile in Quick Settings, plus live image and video thumbnails in **History**.
+- Shrunk R8 release builds, one APK per ABI.
 
 </td>
 </tr>
@@ -91,10 +89,10 @@ It's an open alternative to apps like Blip.
 <td valign="top">
 
 #### Feel
-- **Simple** Home stage (default): clean Apple-inspired frosted glass device bubbles with adaptive sizing, subtle organic droplet motion, and drag-to-rearrange.
-- **Lofi Room** Home stage (optional in Settings > Appearance): the cozy animated room with boy/girl toggle.
-- Organized 5-tab Settings (**General**, **Devices & Circle**, **Appearance**, **Network**, **About**).
-- Original sounds for every interaction: **Loud**, **Soft** (default) or **Off**, light and dark themes, reduced motion mode, and a clean star-free pixel bolt icon and instant splash.
+- **Simple** Home stage (default): seamless OLED dark theme (`#050608`), Blip-proportioned horizontal device rail, zero-layout-shift multi-select (`Select`), swipeable temporary file staging tray with tap-to-preview lightbox, and a glowing Pixel Beam mascot.
+- **Lofi Room** Home stage (optional in Settings > Appearance): 6 crisp `2688x1512` / `1512x2688` adaptive HD WebP rooms (**Lofi Boy**, **Lofi Girl**, **Bright Gamer**, **Sunset Retro**, **Midnight Blinds**, **Night Dev Desk**) with unified clickable glowing room-item anchors and custom device binding (**Room Items**).
+- Organized 4-tab Settings (**General**, **My Circle**, **Appearance**, **Advanced**) with a clean Tap-to-Rename modal and zero horizontal scroll on phones.
+- Personalized Beam mascot progress bars for both single and multi-device sends, original interaction sounds (**Loud**, **Soft** default, or **Off**), light and dark themes, reduced motion mode, and a seamless single-stage launch splash.
 
 </td>
 <td valign="top">

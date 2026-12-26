@@ -297,8 +297,8 @@ class Background(private val context: Context, private val app: AppState, privat
      * the app is on screen, explicitly woken/ready to receive, or actively transferring files.
      * Released whenever backgrounded and idle to minimize battery drain.
      */
-    private fun updateMulticast() {
-        val want = foreground || ready || app.activeTransfers.isNotEmpty()
+    internal fun updateMulticast() {
+        val want = app.onLan && (foreground || ready || app.activeTransfers.isNotEmpty())
         val lock = multicast ?: return
         runCatching {
             if (want && !lock.isHeld) lock.acquire() else if (!want && lock.isHeld) lock.release()

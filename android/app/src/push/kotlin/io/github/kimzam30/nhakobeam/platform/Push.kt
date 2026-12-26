@@ -17,37 +17,37 @@ import kotlinx.coroutines.launch
  * services. Otherwise nothing here runs and the phone receives while the app is open, as before.
  */
 object Push {
-    /** Registers for pushes; Firebase hands the token to [WakeMessagingService.onRegistered]. */
+    /** Fetches the real FCM registration token (~152 chars) and shares it with the engine. */
     fun start(app: NhakoApplication) {
         if (FirebaseApp.getApps(app).isEmpty()) {
             app.app.engine.setWakeToken(null)
             return
         }
         runCatching {
-            FirebaseMessaging.getInstance().register()
+            FirebaseMessaging.getInstance().token
+                .addOnSuccessListener { token -> remember(app, token) }
                 .addOnFailureListener { Log.i("nhako", "No push token, so this phone can't be woken: ${it.message}") }
         }.onFailure { Log.i("nhako", "Push isn't available: ${it.message}") }
     }
 
     /** Firebase may call from its own threads; the app's state lives on the main one. */
     fun remember(app: NhakoApplication, token: String?) {
+        val valid = token?.trim()?.takeIf { it.length >= 32 }
+        Log.i("nhako", "Push.remember fcmTokenLen=${valid?.length ?: 0}")
         app.scope.launch {
-            app.app.engine.setWakeToken(token)
-            app.app.wakeReady = token != null
+            app.app.engine.setWakeToken(valid)
+            app.app.wakeReady = valid != null
+            if (valid != null) app.app.engine.syncCircle()
         }
     }
 }
 
-/** Firebase calls this with the token (when it's new or changes) and with wake-up pushes. */
+/** Firebase calls this when the FCM token rotates and when a wake-up push arrives. */
 class WakeMessagingService : FirebaseMessagingService() {
     private val nhako get() = application as NhakoApplication
 
-    override fun onRegistered(token: String) {
+    override fun onNewToken(token: String) {
         Push.remember(nhako, token)
-    }
-
-    override fun onUnregistered(token: String) {
-        Push.remember(nhako, null)
     }
 
     override fun onMessageReceived(message: RemoteMessage) {

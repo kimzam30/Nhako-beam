@@ -6,10 +6,26 @@
   import { t } from '../lib/copy';
   import { dayLabel, dayStart, formatBytes, isLink, summarize, timeOfDay } from '../lib/format';
   import { springIn, quickOut, springFlip, stagger } from '../lib/motion/transitions';
+  import { convertFileSrc } from '@tauri-apps/api/core';
   import Button from '../components/Button.svelte';
   import PixelBolt from '../components/PixelBolt.svelte';
   import Icon from '../components/Icon.svelte';
   import IconButton from '../components/IconButton.svelte';
+
+  const IMG_RE = /\.(png|jpe?g|webp|gif|bmp|avif)$/i;
+  function historyThumb(e: HistoryEntry): string | null {
+    if (e.direction !== 'receive' || e.status !== 'done' || !e.files.length) return null;
+    const f = e.files.find((x) => x.thumb || IMG_RE.test(x.name));
+    if (!f) return null;
+    if (f.thumb) return f.thumb;
+    if (app.native && app.saveLocation) {
+      const sep = app.saveLocation.includes('\\') ? '\\' : '/';
+      const base = app.saveLocation.replace(/[\\/]+$/, '');
+      const rel = f.folder ? `${f.folder}${sep}${f.name}` : f.name;
+      return convertFileSrc(`${base}${sep}${rel}`);
+    }
+    return null;
+  }
 
   const now = Date.now();
   const groups = $derived.by(() => {
@@ -64,12 +80,20 @@
       <ul class="card">
         {#each g.entries as e, i (e.id)}
           {@const s = status(e)}
+          {@const thumb = historyThumb(e)}
           <li animate:springFlip in:springIn={{ delay: stagger(order.get(e.id) ?? 0), y: 12 }} out:quickOut={{ x: -16, y: 0 }}>
             {#if i > 0}<div class="sep"></div>{/if}
             <button class="row" onclick={() => (app.sheet = e.text !== undefined && e.status === 'done' ? { kind: 'text', id: e.id } : { kind: 'historyItem', id: e.id })} data-testid="history-row-{e.id}">
-              <span class="dir" class:receive={e.direction === 'receive'} class:muted-dir={!!s}>
-                <Icon name={e.direction === 'send' ? 'upload-simple' : 'download-simple'} size={18} />
-              </span>
+              {#if thumb}
+                <span class="thumb">
+                  <img src={thumb} alt="" loading="lazy" decoding="async" />
+                  {#if e.files.length > 1}<span class="more">+{e.files.length - 1}</span>{/if}
+                </span>
+              {:else}
+                <span class="dir" class:receive={e.direction === 'receive'} class:muted-dir={!!s}>
+                  <Icon name={e.direction === 'send' ? 'upload-simple' : 'download-simple'} size={18} />
+                </span>
+              {/if}
               <span class="text">
                 <strong>{summarize(e)}</strong>
                 <span class="sub tabular">
@@ -156,6 +180,32 @@
   }
   .row:active {
     background: var(--color-fill-pressed);
+  }
+  .thumb {
+    position: relative;
+    flex: none;
+    width: 40px;
+    height: 40px;
+    border-radius: 10px;
+    overflow: hidden;
+    background: var(--color-surface-raised);
+  }
+  .thumb img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+  }
+  .thumb .more {
+    position: absolute;
+    right: 0;
+    bottom: 0;
+    padding: 1px 4px;
+    border-top-left-radius: 6px;
+    background: rgba(10, 13, 22, 0.84);
+    color: #fff;
+    font-size: 10px;
+    font-weight: 700;
   }
   .dir {
     display: grid;

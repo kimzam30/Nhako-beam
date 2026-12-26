@@ -28,6 +28,8 @@ uniffi = { version = "0.32", features = ["cli"] }
 
 [target.'cfg(target_os = "android")'.dependencies]
 # Engine logs go to logcat (`adb logcat -s nhako`).
+jni = { version = "0.21", default-features = false }
+ndk-context = "0.1"
 tracing-android = "0.2"
 tracing-subscriber = { version = "0.3.23", features = ["env-filter"] }
 

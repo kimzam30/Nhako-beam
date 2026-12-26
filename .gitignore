@@ -17,3 +17,7 @@ packaging/flatpak/node-sources.json
 
 # A local preview setting for the browser prototype.
 /.claude/launch.json
+
+# Draft-only copies of room art (production WebP art lives in desktop/public/room-themes and android/app/src/main/assets/room-themes).
+/design/drafts/lofi-themes/
+/design/drafts/lofi-themes-hd/
