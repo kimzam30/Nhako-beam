@@ -6,6 +6,7 @@ import { MockEngine } from '../engine/mock';
 import { TauriEngine, isTauri, message } from '../engine/tauri';
 import { withoutTwins } from './sendList';
 import type {
+  CircleSyncStatus,
   Connection,
   Device,
   DiscoveryState,
@@ -390,6 +391,25 @@ class AppState {
           break;
         case 'updateFailed':
           this.updateState = { kind: 'failed', reason: e.reason };
+          break;
+        case 'circleSync':
+          this.circleSync = e.status;
+          if (!e.status.syncing && e.status.total > 0) {
+            if (e.status.reached === e.status.total) {
+              this.toast(t('settings.circle.allSynced', { reached: e.status.reached, total: e.status.total }), 'success');
+            } else if (e.status.reached > 0) {
+              this.toast(
+                t('settings.circle.partial', {
+                  reached: e.status.reached,
+                  total: e.status.total,
+                  offline: e.status.total - e.status.reached,
+                }),
+                'warning',
+              );
+            } else {
+              this.toast(t('settings.circle.noneReached'), 'warning');
+            }
+          }
           break;
         case 'snapshot':
           this.applySnapshot(e.snapshot);
@@ -1110,9 +1130,12 @@ class AppState {
     else this.engine.setTrusted(deviceId, false);
   }
 
+  circleSync = $state<CircleSyncStatus | null>(null);
+
   syncCircle(): void {
+    const total = this.devices.filter((d) => d.trusted).length;
+    this.circleSync = { syncing: true, total, reached: 0, syncedAt: this.circleSync?.syncedAt ?? null };
     this.engine.syncCircle?.();
-    this.toast(t('settings.circle.synced'), 'success');
   }
 
   // ---------- Trust from Nearby ----------

@@ -36,6 +36,26 @@ const MAX_DOWNLOAD_BYTES: u64 = 256 * 1024 * 1024;
 /// Built-in minisign public key for official Nhako Beam releases (overrideable via `NHAKO_UPDATE_PUBKEY`).
 pub const DEFAULT_PUBLIC_KEY: &str = "RWT3ePZt9ePU5DmUzVolaWDRhmsySjSRuvSf6c8sXIBzITlySe8QGA9T";
 
+/// Computes the SHA-256 digest of a regular (non-symlink) file on disk.
+/// Used to re-verify a downloaded installer immediately before privileged execution (TOCTOU guard).
+pub fn hash_regular_file(path: &Path) -> std::io::Result<[u8; 32]> {
+    let meta = std::fs::symlink_metadata(path)?;
+    if meta.file_type().is_symlink() || !meta.is_file() {
+        return Err(std::io::Error::new(std::io::ErrorKind::InvalidInput, "not a regular file"));
+    }
+    let mut f = std::fs::File::open(path)?;
+    let mut h = Sha256::new();
+    let mut buf = [0u8; 64 * 1024];
+    loop {
+        let n = std::io::Read::read(&mut f, &mut buf)?;
+        if n == 0 {
+            break;
+        }
+        h.update(&buf[..n]);
+    }
+    Ok(h.finalize().into())
+}
+
 /// Public key used to verify release `.sig` files. Set `NHAKO_UPDATE_PUBKEY` at build time to
 /// override the built-in release key.
 pub fn public_key() -> &'static str {

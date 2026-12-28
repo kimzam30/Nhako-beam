@@ -29,8 +29,8 @@ export default {
 
     const contentLength = Number(request.headers.get('content-length') || '0');
     if (contentLength > 8192) return text(413, 'Too big');
-    const raw = await request.text();
-    if (raw.length > 8192) return text(413, 'Too big');
+    const raw = await readLimitedText(request, 8192);
+    if (raw === null) return text(413, 'Too big');
     let token;
     try {
       token = JSON.parse(raw).token;
@@ -58,8 +58,8 @@ export default {
       return text(503, 'Firebase did not take the message, try again later');
     }
     if (res.ok) return new Response(null, { status: 204 });
-    // The app was uninstalled or its data cleared: tell the sender to forget the token.
-    if (res.status === 404 || res.status === 400) return text(410, 'That device can no longer be woken');
+    // Only 404 (UNREGISTERED) means the app was uninstalled or reset; don't wipe tokens on 400.
+    if (res.status === 404) return text(410, 'That device can no longer be woken');
     return text(503, 'Firebase did not take the message, try again later');
   },
 };
@@ -137,6 +137,30 @@ async function secretMatches(a, b) {
   let diff = 0;
   for (let i = 0; i < ba.length; i++) diff |= ba[i] ^ bb[i];
   return diff === 0;
+}
+
+async function readLimitedText(request, maxBytes) {
+  if (!request.body) return '';
+  const reader = request.body.getReader();
+  const chunks = [];
+  let total = 0;
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    total += value.byteLength;
+    if (total > maxBytes) {
+      try { await reader.cancel(); } catch {}
+      return null;
+    }
+    chunks.push(value);
+  }
+  const merged = new Uint8Array(total);
+  let offset = 0;
+  for (const c of chunks) {
+    merged.set(c, offset);
+    offset += c.byteLength;
+  }
+  return new TextDecoder().decode(merged);
 }
 
 function text(status, body) {

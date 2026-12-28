@@ -11,7 +11,7 @@
   import { listenForTaps } from './lib/sounds.svelte';
   import { onFileDrop, onSendRequest } from './lib/shell';
   import { t } from './lib/copy';
-  import { formatBytes, summarize } from './lib/format';
+  import { formatBytes, isLink, summarize } from './lib/format';
   import { springIn, quickOut, springFlip, stagger } from './lib/motion/transitions';
   import Button from './components/Button.svelte';
   import DeviceOrb from './components/DeviceOrb.svelte';
@@ -35,7 +35,7 @@
     root.dataset.platform = 'desktop';
   });
 
-  const devices = $derived(app.radarDevices.filter((d) => d.reachable).slice(0, 8));
+  const devices = $derived(app.radarDevices.filter((d) => d.reachable || d.wakeable).slice(0, 8));
   const moving = $derived(app.activeTransfers.slice(0, 2));
   // The same line as Home's heading.
   const status = $derived(
@@ -56,6 +56,7 @@
   }
 
   $effect(() => {
+    if (!app.native) return;
     let off: (() => void) | undefined;
     let gone = false;
     void onFileDrop({
@@ -141,9 +142,16 @@
     }
     invoke('open_main').catch((e) => console.warn('Could not open the main window:', message(e)));
   }
+  function acceptRequest(r: (typeof app.requests)[number]) {
+    app.accept(r.id);
+    if (r.text !== undefined) {
+      if (isLink(r.text)) app.openLink(r.text);
+      else app.copyText(r.text);
+    }
+  }
 </script>
 
-<svelte:window onfocus={drop} />
+<svelte:window onfocus={() => { app.poke(); drop(); }} onpointerdown={() => app.poke()} onkeydown={() => app.poke()} />
 
 <main class="pop" data-testid="popover" bind:this={pop}>
   <header class="head" in:springIn={{ y: -8 }}>
@@ -176,7 +184,7 @@
         </p>
         <div class="request-actions">
           <Button variant="secondary" size="sm" sound="decline" onclick={() => app.decline(r.id)}>{t('incoming.decline')}</Button>
-          <Button size="sm" sound="accept" onclick={() => app.accept(r.id)}>{t('incoming.accept')}</Button>
+          <Button size="sm" sound="accept" onclick={() => acceptRequest(r)}>{t('incoming.accept')}</Button>
         </div>
       </section>
     {/each}

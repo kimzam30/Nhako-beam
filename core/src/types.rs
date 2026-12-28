@@ -439,6 +439,16 @@ pub struct ServerCheck {
     pub lookup: Option<CheckResult>,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CircleSyncStatus {
+    pub syncing: bool,
+    pub total: usize,
+    pub reached: usize,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub synced_at: Option<u64>,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", tag = "type")]
 pub enum EngineEvent {
@@ -535,6 +545,10 @@ pub enum EngineEvent {
     UpdateFailed {
         version: String,
         reason: String,
+    },
+    /// Beam Device Circle sync progress and truthful completion result.
+    CircleSync {
+        status: CircleSyncStatus,
     },
 }
 

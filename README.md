@@ -8,7 +8,7 @@
 ### Beam by Nhako: Send files straight between your own devices.
 **No cloud. No size limit. No account.**
 
-[![Version](https://img.shields.io/badge/version-2.0.0-1A6FE0)](#project-status)
+[![Version](https://img.shields.io/badge/version-2.4.0-1A6FE0)](#project-status)
 [![Platforms](https://img.shields.io/badge/platforms-Windows%20%7C%20Linux%20%7C%20Android-1A6FE0)](#install)
 [![License](https://img.shields.io/badge/license-MIT%20or%20Apache--2.0-0B1B33)](#license)
 [![Rust](https://img.shields.io/badge/Rust-1.91%2B-0B1B33?logo=rust)](https://rustup.rs)
@@ -78,7 +78,7 @@ It's an open alternative to apps like Blip.
 <td valign="top">
 
 #### Android
-- **Zero-battery silent wake (RM0)**: off by default so no persistent notification or 24/7 background service runs. When another Circle device sends a file while Beam is closed, an empty high-priority push via Cloudflare Worker + FCM wakes Beam silently to receive ([wake/README.md](wake/README.md)). Optional **Always ready to receive** listener is also available in Settings.
+- **Zero-battery silent wake (RM0)**: no persistent notification or 24/7 background service runs. When another Circle device sends a file while Beam is closed, an empty high-priority push via Cloudflare Worker + FCM wakes Beam silently to receive ([wake/README.md](wake/README.md)). Wakeable devices show as **Ready** right in Quick Send and Home.
 - **Quick Send**: share files, photos, or text from any app and pick one or multiple devices immediately without leaving your current app.
 - A **Receive** tile in Quick Settings, plus live image and video thumbnails in **History**.
 - Shrunk R8 release builds, one APK per ABI.
@@ -89,9 +89,9 @@ It's an open alternative to apps like Blip.
 <td valign="top">
 
 #### Feel
-- **Simple** Home stage (default): seamless OLED dark theme (`#050608`), Blip-proportioned horizontal device rail, zero-layout-shift multi-select (`Select`), swipeable temporary file staging tray with tap-to-preview lightbox, and a glowing Pixel Beam mascot.
+- **Simple** Home stage (default): seamless OLED dark theme (`#050608`), horizontal device rail, zero-layout-shift multi-select (`Select`), swipeable temporary file staging tray with tap-to-preview lightbox, and a crisp infinite-DPI Pixel-Bolt vector mascot with a precisely measured shape-hugging glow.
 - **Lofi Room** Home stage (optional in Settings > Appearance): 6 crisp `2688x1512` / `1512x2688` adaptive HD WebP rooms (**Lofi Boy**, **Lofi Girl**, **Bright Gamer**, **Sunset Retro**, **Midnight Blinds**, **Night Dev Desk**) with unified clickable glowing room-item anchors and custom device binding (**Room Items**).
-- Organized 4-tab Settings (**General**, **My Circle**, **Appearance**, **Advanced**) with a clean Tap-to-Rename modal and zero horizontal scroll on phones.
+- Organized 4-tab Settings (**General**, **My Circle** with truthful live Circle Sync status, **Appearance**, **Advanced**) with a clean Tap-to-Rename modal and unified-height Pair Code sheet (**Your code** / **Scan** / **Enter**).
 - Personalized Beam mascot progress bars for both single and multi-device sends, original interaction sounds (**Loud**, **Soft** default, or **Off**), light and dark themes, reduced motion mode, and a seamless single-stage launch splash.
 
 </td>
@@ -181,6 +181,7 @@ All commands: [cli/README.md](cli/README.md).
   a stranger who overheard the code can't step in between.
 - Relays only pass encrypted bytes along. They can't read your files.
 - Device names are only sent inside an encrypted connection, never published.
+- Local state and history are saved with private `0o600` permissions on Unix, F-Droid builds omit `REQUEST_INSTALL_PACKAGES` and Firebase, and one-click desktop updates re-verify SHA-256 + minisign right before execution.
 - No analytics and no accounts. The optional wake push carries nothing but "wake up".
 
 ## Run your own server
@@ -238,7 +239,7 @@ cd android && ./gradlew testDebugUnitTest
 
 ## Project status
 
-Version **2.0.0** (Beam by Nhako), verified end-to-end on real devices: Windows 11, Linux (Zorin OS / Ubuntu), and Android (Galaxy S24+, Z Flip5, and Tab S9 FE).
+Version **2.4.0** (Beam by Nhako), verified end-to-end on real devices: Windows 11, Linux (Zorin OS / Ubuntu), and Android (Galaxy S24+, Z Flip5, and Tab S9 FE).
 
 | Phase | Done |
 |---|---|
@@ -260,7 +261,9 @@ Version **2.0.0** (Beam by Nhako), verified end-to-end on real devices: Windows 
 | 20 | Always ready to receive: the phone from the moment it starts, the desktop from login; send from the share sheet or the file manager without opening the app |
 | 21 and 22 | The voxel mascot from the logo's pixels, and a 3D UI on both apps: Home as a 3D stage with your devices, the bolt's mood for every state |
 | 23 | Nightly builds: the newest build of `dev` always on the `latest` pre-release |
-| 24 (v2.0.0) | Beam by Nhako rebrand, star-free pixel bolt icon & instant splash, Simple Liquid Glass adaptive-bubble Home stage with drag-to-rearrange, Cross-network Device Circle, simultaneous multi-device send, 5-tab Settings, Desktop auto-popup preview, Quick Send & notification actions, battery/CPU optimization |
+| 24 (v2.0.0 - v2.2.0) | Beam by Nhako rebrand, seamless OLED Simple Home stage + 6 HD WebP Lofi Rooms, 4-tab Settings, Cross-network Device Circle, simultaneous multi-device send, RM0 FCM silent wake, Desktop auto-popup preview, Quick Send & notification actions |
+| 25 (v2.3.0) | Two-tier QUIC stall watchdog, cold-start QuickSend reliability, `Ready` wakeable device label, accountless onboarding, full-area sheet/pager gestures, zero-battery receive (dropped persistent `Always ready` service) |
+| 26 (v2.4.0) | Crisp infinite-DPI Pixel-Bolt vector + precisely measured shape-hugging glow (Android & Desktop), unified locked-height Pair Code sheet with clean IME & CameraX lifecycle, fixed Android rail launch scroll, Windows/Linux topbar & taskbar tray overhaul, truthful Circle Sync status, memory pruning, and end-to-end security hardening |
 
 **Next:** more real-device testing (especially across the internet), signed Windows builds, and a
 Play Store release.

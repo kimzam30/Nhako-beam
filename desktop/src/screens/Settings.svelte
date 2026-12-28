@@ -247,10 +247,33 @@
     {#if activeTab === 'devices'}
     <section class="group" in:springIn={{ delay: stagger(0) }}>
       <div class="group-bar">
-        <h2>{t('settings.trusted.title')}</h2>
+        <div>
+          <h2>{t('settings.trusted.title')}</h2>
+          {#if app.circleSync}
+            {@const cs = app.circleSync}
+            <p class="muted" style="margin: 2px 0 0; font-size: 12px;">
+              {#if cs.syncing}
+                {t('settings.circle.checking', { total: cs.total })}
+              {:else if cs.total > 0 && cs.reached === cs.total}
+                {t('settings.circle.allSynced', { reached: cs.reached, total: cs.total })}
+              {:else if cs.reached > 0}
+                {t('settings.circle.partial', { reached: cs.reached, total: cs.total, offline: cs.total - cs.reached })}
+              {:else if cs.total > 0}
+                {t('settings.circle.noneReached')}
+              {/if}
+            </p>
+          {/if}
+        </div>
         {#if trusted.length > 0 && app.engine.syncCircle}
-          <Button variant="secondary" size="sm" icon="arrows-clockwise" testid="sync-circle" onclick={() => app.syncCircle()}>
-            {t('settings.circle.sync')}
+          <Button
+            variant="secondary"
+            size="sm"
+            icon="arrows-clockwise"
+            testid="sync-circle"
+            loading={app.circleSync?.syncing === true}
+            onclick={() => app.syncCircle()}
+          >
+            {app.circleSync?.syncing ? t('settings.circle.syncing') : t('settings.circle.sync')}
           </Button>
         {/if}
       </div>

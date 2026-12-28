@@ -81,7 +81,11 @@ fun thumbBitmap(url: String?): ImageBitmap? {
 fun Previews(files: List<FileItem>, modifier: Modifier = Modifier, size: Dp = 76.dp, blurred: Boolean = false, list: Boolean = true) {
     val c = Nhako.colors
     val reduced = Nhako.reducedMotion
-    val tiles = remember(files) { files.filter { it.thumb != null }.take(TILES).mapNotNull { f -> thumbBitmap(f.thumb)?.let { f to it } } }
+    val tiles by androidx.compose.runtime.produceState<List<Pair<FileItem, ImageBitmap>>>(initialValue = emptyList(), key1 = files) {
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+            files.filter { it.thumb != null }.take(TILES).mapNotNull { f -> thumbBitmap(f.thumb)?.let { f to it } }
+        }
+    }
     if (tiles.isEmpty()) return
     val rest = files.size - tiles.size
     var open by remember { mutableStateOf(false) }

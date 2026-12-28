@@ -760,6 +760,13 @@ async fn accept_files(e: Engine, conn: Connection, id: TransferId, mut files: Ve
             }
         }
         let Ok(mut s) = conn.accept_uni().await else {
+            // Drain already-verified files finishing sync_all/rename so they aren't aborted on close.
+            while let Some(res) = finish_tasks.join_next().await {
+                if let Ok(Some((idx, path))) = res {
+                    done[idx] = Some(path);
+                    handed_off[idx] = false;
+                }
+            }
             let _ = ev.send(DataEv::Conn);
             return;
         };

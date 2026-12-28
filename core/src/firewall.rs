@@ -54,6 +54,13 @@ pub fn parse_profiles(out: &str) -> Vec<Profile> {
         .collect()
 }
 
+/// Absolute path to Windows PowerShell so PATH/CWD hijacking cannot intercept UAC elevation.
+#[cfg(windows)]
+fn powershell_exe() -> String {
+    let root = std::env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".to_string());
+    format!(r"{root}\System32\WindowsPowerShell\v1.0\powershell.exe")
+}
+
 /// Whether our rule is there and switched on. `None` off Windows, or when PowerShell couldn't run.
 pub fn rule_present() -> Option<bool> {
     #[cfg(windows)]
@@ -62,7 +69,7 @@ pub fn rule_present() -> Option<bool> {
         let script = format!(
             "if (Get-NetFirewallRule -DisplayName '{RULE}' -ErrorAction SilentlyContinue | Where-Object Enabled -eq 'True') {{ exit 0 }} else {{ exit 1 }}"
         );
-        let out = hidden("powershell")
+        let out = hidden(&powershell_exe())
             .args(["-NoProfile", "-NonInteractive", "-Command", &script])
             .output()
             .ok()?;
@@ -81,7 +88,7 @@ pub fn profiles() -> Vec<Profile> {
     #[cfg(windows)]
     {
         let script = "Get-NetConnectionProfile | ForEach-Object { \"$($_.InterfaceAlias)|$($_.NetworkCategory)\" }";
-        match hidden("powershell").args(["-NoProfile", "-NonInteractive", "-Command", script]).output() {
+        match hidden(&powershell_exe()).args(["-NoProfile", "-NonInteractive", "-Command", script]).output() {
             Ok(out) => parse_profiles(&String::from_utf8_lossy(&out.stdout)),
             Err(_) => Vec::new(),
         }
@@ -97,16 +104,18 @@ pub fn allow(exe: &Path) -> std::io::Result<bool> {
     #[cfg(windows)]
     {
         let clean = safe_exe_path(exe).ok_or_else(|| std::io::Error::new(std::io::ErrorKind::InvalidInput, "unsafe executable path"))?;
+        let ps_path = powershell_exe();
+        let ps_path_esc = ps_path.replace('\'', "''");
         let ps_exe = clean.replace('\'', "''");
         let inner = format!(
             "& netsh advfirewall firewall delete rule name=all ('program=' + '{ps_exe}') | Out-Null; \
              & netsh advfirewall firewall add rule ('name=' + '{RULE}') dir=in action=allow ('program=' + '{ps_exe}') enable=yes profile=any | Out-Null"
         );
         let script = format!(
-            "Start-Process -FilePath powershell -ArgumentList @('-NoProfile','-NonInteractive','-Command','{}') -Verb RunAs -WindowStyle Hidden -Wait",
+            "Start-Process -FilePath '{ps_path_esc}' -ArgumentList @('-NoProfile','-NonInteractive','-Command','{}') -Verb RunAs -WindowStyle Hidden -Wait",
             inner.replace('\'', "''")
         );
-        let _ = hidden("powershell").args(["-NoProfile", "-NonInteractive", "-Command", &script]).status()?;
+        let _ = hidden(&ps_path).args(["-NoProfile", "-NonInteractive", "-Command", &script]).status()?;
         Ok(rule_present() == Some(true))
     }
     #[cfg(not(windows))]

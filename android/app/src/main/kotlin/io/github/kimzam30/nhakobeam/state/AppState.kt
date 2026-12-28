@@ -362,6 +362,27 @@ class AppState(val engine: Engine, val prefs: Prefs, private val scope: Coroutin
             is EngineEvent.UpdateProgress -> updateState = UpdateState.Downloading(e.doneBytes, e.totalBytes)
             is EngineEvent.UpdateReady -> updateState = UpdateState.Ready(e.path)
             is EngineEvent.UpdateFailed -> updateState = UpdateState.Failed(e.reason)
+            is EngineEvent.CircleSync -> {
+                circleSync = e.status
+                if (!e.status.syncing && e.status.total > 0) {
+                    when {
+                        e.status.reached == e.status.total -> toast(
+                            t("settings.circle.allSynced", "reached" to e.status.reached, "total" to e.status.total),
+                            ToastTone.Success,
+                        )
+                        e.status.reached > 0 -> toast(
+                            t(
+                                "settings.circle.partial",
+                                "reached" to e.status.reached,
+                                "total" to e.status.total,
+                                "offline" to (e.status.total - e.status.reached),
+                            ),
+                            ToastTone.Warning,
+                        )
+                        else -> toast(t("settings.circle.noneReached"), ToastTone.Warning)
+                    }
+                }
+            }
             is EngineEvent.SnapshotEvent -> applySnapshot(e.snapshot)
         }
         afterEvent(e)
@@ -768,14 +789,23 @@ class AppState(val engine: Engine, val prefs: Prefs, private val scope: Coroutin
         engine.revokeDevice(deviceId)
     }
 
+    var circleSync by mutableStateOf<io.github.kimzam30.nhakobeam.model.CircleSyncStatus?>(null)
+        private set
+
     fun syncCircle() {
+        val total = devices.count { it.trusted }
+        circleSync = io.github.kimzam30.nhakobeam.model.CircleSyncStatus(
+            syncing = true,
+            total = total,
+            reached = 0,
+            syncedAt = circleSync?.syncedAt,
+        )
         engine.syncCircle()
-        toast(t("settings.circle.synced"), ToastTone.Success)
     }
 
     /** Files picked in the system picker or shared from another app. */
     fun stageUris(uris: List<String>, openSendSheet: Boolean = false) {
-        if (uris.isEmpty()) return
+        if (!onboarded || uris.isEmpty()) return
         scope.launch {
             val picked = runCatching { engine.stage(uris) }.getOrElse {
                 pickTarget = null

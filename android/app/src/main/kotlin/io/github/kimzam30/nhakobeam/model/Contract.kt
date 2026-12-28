@@ -427,6 +427,18 @@ sealed interface EngineEvent {
     @Serializable @SerialName("updateFailed")
     data class UpdateFailed(val version: String, val reason: String) : EngineEvent
 
+    /** Beam Device Circle sync progress and truthful completion result. */
+    @Serializable @SerialName("circleSync")
+    data class CircleSync(val status: CircleSyncStatus) : EngineEvent
+
     @Serializable @SerialName("snapshot")
     data class SnapshotEvent(val snapshot: Snapshot) : EngineEvent
 }
+
+@Serializable
+data class CircleSyncStatus(
+    val syncing: Boolean,
+    val total: Int,
+    val reached: Int,
+    val syncedAt: Long? = null,
+)

@@ -160,7 +160,7 @@ pub fn walk_folder(root: &Path, max: usize) -> std::io::Result<Vec<(PathBuf, Str
                 subfolders.push((e.path(), format!("{folder}/{name}")));
             } else if CLUTTER.contains(&name.as_str()) {
                 continue;
-            } else if kind.is_file() || (kind.is_symlink() && std::fs::metadata(e.path()).is_ok_and(|m| m.is_file())) {
+            } else if kind.is_file() {
                 if out.len() >= max {
                     return Err(std::io::Error::other(format!("more than {max} files")));
                 }

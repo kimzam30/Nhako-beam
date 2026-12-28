@@ -1135,6 +1135,29 @@ impl Engine {
             } else {
                 self.emit_device(&id);
             }
+            // Abort any active transfers or pending incoming requests from the revoked peer.
+            let (tx_ids, req_ids) = {
+                let st = self.st();
+                let tx_ids: Vec<String> = st
+                    .transfers
+                    .iter()
+                    .filter(|(_, tx)| tx.peer == id && !tx.t.status.is_final())
+                    .map(|(tid, _)| wire::transfer_id_str(tid))
+                    .collect();
+                let req_ids: Vec<String> = st
+                    .requests
+                    .iter()
+                    .filter(|(_, r)| r.peer == id)
+                    .map(|(rid, _)| wire::transfer_id_str(rid))
+                    .collect();
+                (tx_ids, req_ids)
+            };
+            for tid in tx_ids {
+                self.cancel(&tid);
+            }
+            for rid in req_ids {
+                self.decline(&rid);
+            }
         } else {
             self.emit_device(&id);
         }
@@ -1155,12 +1178,53 @@ impl Engine {
         self.store().state.circle.as_ref().map(|c| c.summary())
     }
 
-    /// Pings all trusted Circle devices immediately to sync roster updates and revocations.
+    /// Pings all trusted Circle devices immediately to sync roster updates and revocations,
+    /// emitting truthful progress and completion counts (`EngineEvent::CircleSync`).
     pub fn sync_circle(&self) {
         let targets: Vec<EndpointId> = self.store().state.trusted.iter().map(|d| d.id).collect();
-        for id in targets {
-            self.spawn_bg(self.clone().check_device(id));
+        let total = targets.len();
+        if total == 0 {
+            self.emit(EngineEvent::CircleSync {
+                status: crate::types::CircleSyncStatus {
+                    syncing: false,
+                    total: 0,
+                    reached: 0,
+                    synced_at: Some(now_ms()),
+                },
+            });
+            return;
         }
+        self.emit(EngineEvent::CircleSync {
+            status: crate::types::CircleSyncStatus {
+                syncing: true,
+                total,
+                reached: 0,
+                synced_at: None,
+            },
+        });
+        let engine = self.clone();
+        self.spawn_bg(async move {
+            let mut set = tokio::task::JoinSet::new();
+            for id in targets.iter().copied() {
+                let e = engine.clone();
+                set.spawn(async move {
+                    e.check_device(id).await;
+                });
+            }
+            while set.join_next().await.is_some() {}
+            let reached = {
+                let st = engine.st();
+                targets.iter().filter(|id| st.devices.get(*id).is_some_and(|d| d.reachable)).count()
+            };
+            engine.emit(EngineEvent::CircleSync {
+                status: crate::types::CircleSyncStatus {
+                    syncing: false,
+                    total,
+                    reached,
+                    synced_at: Some(now_ms()),
+                },
+            });
+        });
     }
 
     /// Optional auto-accept guardrail: transfers larger than this (`0` = unlimited) ask first.
@@ -1197,19 +1261,25 @@ impl Engine {
             return;
         }
         let me_id = self.id();
-        let mut s = self.store();
-        s.state.name = name.clone();
-        let my_info = DeviceInfo {
-            name,
-            kind: s.state.kind,
-            os: OsPlatform::current(),
+        let has_trusted = {
+            let mut s = self.store();
+            s.state.name = name.clone();
+            let my_info = DeviceInfo {
+                name,
+                kind: s.state.kind,
+                os: OsPlatform::current(),
+            };
+            let my_wake = s.state.wake_token.clone();
+            if let Some(circle) = s.state.circle.as_mut() {
+                circle.upsert_active(me_id, &my_info, my_wake, now_ms());
+            }
+            if let Err(e) = s.save() {
+                warn!("couldn't save the device name: {e}");
+            }
+            !s.state.trusted.is_empty()
         };
-        let my_wake = s.state.wake_token.clone();
-        if let Some(circle) = s.state.circle.as_mut() {
-            circle.upsert_active(me_id, &my_info, my_wake, now_ms());
-        }
-        if let Err(e) = s.save() {
-            warn!("couldn't save the device name: {e}");
+        if has_trusted {
+            self.sync_circle();
         }
     }
 
@@ -1431,20 +1501,28 @@ impl Engine {
     pub fn set_wake_token(&self, token: Option<String>) {
         let token = token.map(|t| t.trim().to_string()).filter(|t| wake::valid_token(t));
         let me_id = self.id();
-        let mut s = self.store();
-        if s.state.wake_token != token {
-            s.state.wake_token = token.clone();
-            let my_info = DeviceInfo {
-                name: s.state.name.clone(),
-                kind: s.state.kind,
-                os: OsPlatform::current(),
-            };
-            if let Some(circle) = s.state.circle.as_mut() {
-                circle.upsert_active(me_id, &my_info, token, now_ms());
+        let has_trusted = {
+            let mut s = self.store();
+            if s.state.wake_token != token {
+                s.state.wake_token = token.clone();
+                let my_info = DeviceInfo {
+                    name: s.state.name.clone(),
+                    kind: s.state.kind,
+                    os: OsPlatform::current(),
+                };
+                if let Some(circle) = s.state.circle.as_mut() {
+                    circle.upsert_active(me_id, &my_info, token, now_ms());
+                }
+                if let Err(e) = s.save() {
+                    warn!("couldn't save the wake token: {e}");
+                }
+                !s.state.trusted.is_empty()
+            } else {
+                false
             }
-            if let Err(e) = s.save() {
-                warn!("couldn't save the wake token: {e}");
-            }
+        };
+        if has_trusted {
+            self.sync_circle();
         }
     }
 
@@ -2710,13 +2788,27 @@ impl Engine {
         // Known to be away: wake it straight away rather than waiting out a first dial.
         let asleep = !self.st().devices.get(&peer).is_some_and(|d| d.reachable);
         if !asleep {
-            match self.open(peer, intent.clone(), extra).await {
-                Ok(x) => return Reached::Yes(x),
-                Err(err) => debug!(%err, "not reached, trying to wake it"),
+            tokio::select! {
+                r = self.open(peer, intent.clone(), extra) => match r {
+                    Ok(x) => return Reached::Yes(x),
+                    Err(err) => debug!(%err, "not reached, trying to wake it"),
+                },
+                cmd = cmds.recv() => if matches!(cmd, Some(Cmd::Cancel) | None) {
+                    return Reached::Cancelled;
+                },
             }
         }
         self.set_waking(id, true);
-        match wake::send(&url, &token).await {
+        let wake_res = tokio::select! {
+            r = wake::send(&url, &token) => r,
+            cmd = cmds.recv() => if matches!(cmd, Some(Cmd::Cancel) | None) {
+                self.set_waking(id, false);
+                return Reached::Cancelled;
+            } else {
+                wake::send(&url, &token).await
+            },
+        };
+        match wake_res {
             Ok(()) => info!(peer = %peer.fmt_short(), "asked it to wake up"),
             Err(wake::WakeError::Gone) => {
                 // The app was uninstalled or reset there: stop offering to wake it.
@@ -2880,10 +2972,22 @@ impl Engine {
         match self.open(peer, Intent::Pull { id, files }, &HelloExt::default()).await {
             Ok((conn, send, mut frames)) => match next_frame::<Answer>(&mut frames, Duration::from_secs(10)).await {
                 Ok(Answer::Accept { .. }) => {
-                    self.with_tx(&id, |tx| tx.t.status = TransferStatus::Transferring);
-                    self.emit_tx(&id, true);
                     let (cmd_tx, cmd_rx) = mpsc::unbounded_channel();
-                    self.with_tx(&id, |tx| tx.cmd = Some(cmd_tx));
+                    let still_current = self
+                        .with_tx(&id, |tx| {
+                            if tx.epoch != epoch {
+                                return false;
+                            }
+                            tx.t.status = TransferStatus::Transferring;
+                            tx.cmd = Some(cmd_tx);
+                            true
+                        })
+                        .unwrap_or(false);
+                    if !still_current {
+                        conn.close(wire::close::CANCELLED, b"");
+                        return;
+                    }
+                    self.emit_tx(&id, true);
                     self.run_session_with(id, conn, send, frames, None, cmd_rx, epoch).await
                 }
                 _ => self.fail(&id, TransferError::PeerGone),
@@ -2989,6 +3093,27 @@ impl Engine {
             .unwrap_or_default();
         clear_away(parts_to_delete, folders_to_clear);
         self.emit_tx(id, true);
+        if !lost {
+            // Keep memory bounded in long-running tray sessions: prune oldest finished transfers beyond 64.
+            let mut st = self.st();
+            let mut finished: Vec<(TransferId, u64)> = st
+                .transfers
+                .iter()
+                .filter(|(tid, tx)| *tid != id && tx.t.status.is_final())
+                .map(|(tid, tx)| (*tid, tx.t.finished_at.unwrap_or(tx.t.started_at)))
+                .collect();
+            if finished.len() > 64 {
+                finished.sort_by_key(|(_, ts)| *ts);
+                let drop_count = finished.len() - 64;
+                for (tid, _) in finished.into_iter().take(drop_count) {
+                    st.transfers.remove(&tid);
+                }
+            }
+            if st.recorded.len() > 256 {
+                let keep: HashSet<TransferId> = st.transfers.keys().copied().collect();
+                st.recorded.retain(|tid, _| keep.contains(tid));
+            }
+        }
         if lost {
             let e = self.clone();
             let id = *id;
