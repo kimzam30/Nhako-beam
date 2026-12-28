@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
@@ -658,6 +659,8 @@ private fun CheckChip(key: Any, label: String, check: String) {
 private fun PairCodeSheet(app: AppState, sheet: Sheet, visible: Boolean, close: () -> Unit) {
     val c = Nhako.colors
     val view = LocalView.current
+    val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
+    val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
     val scope = rememberCoroutineScope()
     val targetPage = when (sheet) {
         Sheet.ShowCode -> 0
@@ -666,11 +669,27 @@ private fun PairCodeSheet(app: AppState, sheet: Sheet, visible: Boolean, close: 
         else -> 0
     }
     val pagerState = rememberPagerState(initialPage = targetPage, pageCount = { 3 })
+    var lastSyncedPage by remember { mutableIntStateOf(targetPage) }
+    var scrollJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
+
     LaunchedEffect(targetPage) {
-        if (pagerState.currentPage != targetPage) pagerState.animateScrollToPage(targetPage)
+        if (targetPage != lastSyncedPage) {
+            lastSyncedPage = targetPage
+            if (pagerState.currentPage != targetPage) {
+                pagerState.animateScrollToPage(targetPage)
+            }
+        }
+    }
+    LaunchedEffect(pagerState.currentPage, visible) {
+        if (!visible || pagerState.currentPage != 2) {
+            focusManager.clearFocus(force = true)
+            keyboard?.hide()
+        }
     }
     LaunchedEffect(pagerState.settledPage) {
-        val next = when (pagerState.settledPage) {
+        val settled = pagerState.settledPage
+        lastSyncedPage = settled
+        val next = when (settled) {
             0 -> Sheet.ShowCode
             1 -> Sheet.Scan
             else -> Sheet.EnterCode
@@ -678,7 +697,7 @@ private fun PairCodeSheet(app: AppState, sheet: Sheet, visible: Boolean, close: 
         if (app.sheet == Sheet.ShowCode || app.sheet == Sheet.Scan || app.sheet == Sheet.EnterCode) {
             if (app.sheet != next) app.sheet = next
         }
-        if (pagerState.settledPage == 0 && app.code == null) app.newCode()
+        if (settled == 0 && app.code == null) app.newCode()
     }
 
     val state = remember { CodeInputState() }
@@ -728,34 +747,46 @@ private fun PairCodeSheet(app: AppState, sheet: Sheet, visible: Boolean, close: 
         visible = visible,
         title = title,
         onClose = {
+            focusManager.clearFocus(force = true)
+            keyboard?.hide()
             app.engine.cancelCode()
             close()
         },
-        footer = if (pagerState.currentPage == 2) ({
-            NButton(t("code.enter.connect"), ::redeem, full = true, loading = checking, enabled = state.complete)
-        }) else null,
+        footer = null,
     ) {
         NSegmented(
             options = listOf(
-                SegmentOption(0, t("code.show.title"), "qr-code"),
-                SegmentOption(1, t("code.scan.title"), "scan"),
-                SegmentOption(2, t("code.enter.title"), "keyboard"),
+                SegmentOption(0, t("code.tab.show"), "qr-code"),
+                SegmentOption(1, t("code.tab.scan"), "scan"),
+                SegmentOption(2, t("code.tab.enter"), "keyboard"),
             ),
             value = pagerState.currentPage,
-            onChange = { idx -> scope.launch { pagerState.animateScrollToPage(idx) } },
+            onChange = { idx ->
+                scrollJob?.cancel()
+                scrollJob = scope.launch { pagerState.animateScrollToPage(idx) }
+            },
         )
         HorizontalPager(
             state = pagerState,
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth().height(444.dp),
             verticalAlignment = Alignment.Top,
+            beyondViewportPageCount = 0,
         ) { page ->
-            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(NhakoSpace.s4)) {
+            Column(
+                Modifier.fillMaxSize(),
+                verticalArrangement = Arrangement.spacedBy(NhakoSpace.s4),
+            ) {
                 when (page) {
                     0 -> ShowCodeContent(app)
-                    1 -> ScanContent(app)
+                    1 -> ScanContent(app, active = visible && pagerState.settledPage == 1)
                     else -> {
                         BasicText(t("code.enter.body"), style = NhakoType.body.style(c.textSecondary))
-                        CodeInput(state, enabled = !checking, onSubmit = ::redeem)
+                        CodeInput(
+                            state = state,
+                            enabled = !checking,
+                            onSubmit = ::redeem,
+                            autoFocus = visible && pagerState.settledPage == 2,
+                        )
                         if (error.isNotEmpty()) {
                             Row(verticalAlignment = Alignment.Top) {
                                 PhIcon("warning-circle", size = 16.dp, tint = c.danger, weight = IconWeight.Bold)
@@ -763,6 +794,8 @@ private fun PairCodeSheet(app: AppState, sheet: Sheet, visible: Boolean, close: 
                                 BasicText(error, style = NhakoType.footnote.style(c.danger))
                             }
                         }
+                        Spacer(Modifier.weight(1f))
+                        NButton(t("code.enter.connect"), ::redeem, full = true, loading = checking, enabled = state.complete)
                     }
                 }
             }
@@ -780,14 +813,25 @@ private fun ShowCodeContent(app: AppState) {
 }
 
 @Composable
-private fun ScanContent(app: AppState) {
+private fun ScanContent(app: AppState, active: Boolean) {
     var connecting by remember { mutableStateOf(false) }
-    BasicText(t("code.enter.body"), style = NhakoType.body.style(Nhako.colors.textSecondary))
-    QrScanner(onFound = { words ->
-        if (connecting) return@QrScanner
-        connecting = true
-        app.redeemScanned(words) { connecting = false }
-    })
+    var scanReset by remember { mutableIntStateOf(0) }
+    BasicText(t("code.scan.body"), style = NhakoType.body.style(Nhako.colors.textSecondary))
+    Box(Modifier.fillMaxWidth().height(268.dp), contentAlignment = Alignment.Center) {
+        QrScanner(
+            active = active,
+            resetKey = scanReset,
+            onFound = { words ->
+                if (connecting) return@QrScanner
+                connecting = true
+                app.redeemScanned(words) {
+                    connecting = false
+                    scanReset++
+                }
+            },
+            modifier = Modifier.size(264.dp),
+        )
+    }
     if (connecting) Row(verticalAlignment = Alignment.CenterVertically) {
         Spinner(Nhako.colors.accent)
         Spacer(Modifier.width(NhakoSpace.s3))

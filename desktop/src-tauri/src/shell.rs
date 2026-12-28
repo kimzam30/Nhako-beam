@@ -117,6 +117,13 @@ impl Shell {
 }
 
 pub fn show_window<R: Runtime>(app: &AppHandle<R>) {
+    let app2 = app.clone();
+    let _ = app.run_on_main_thread(move || {
+        show_window_on_main(&app2);
+    });
+}
+
+pub fn show_window_on_main<R: Runtime>(app: &AppHandle<R>) {
     if let Some(w) = app.get_webview_window(MAIN) {
         let _ = w.unminimize();
         let _ = w.show();
@@ -158,7 +165,8 @@ pub fn build_tray<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
     let mut tray = TrayIconBuilder::with_id("main")
         .tooltip("Beam")
         .menu(&menu)
-        .show_menu_on_left_click(false)
+        // Linux SNI/AppIndicator panels do not fire TrayIconEvent::Click, so left-click must open the menu.
+        .show_menu_on_left_click(cfg!(not(windows)))
         .on_menu_event(|app, event| match event.id.as_ref() {
             "quick" => {
                 let at = app.cursor_position().unwrap_or_default();
@@ -169,7 +177,7 @@ pub fn build_tray<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
             _ => {}
         })
         .on_tray_icon_event(|tray, event| match event {
-            // Windows: a click opens the popover next to the icon, a double click the window.
+            // Windows: a click toggles the popover next to the icon, a double click opens the main window.
             TrayIconEvent::Click {
                 button: MouseButton::Left,
                 button_state: MouseButtonState::Up,
@@ -201,11 +209,9 @@ pub fn on_window_event<R: Runtime>(window: &Window<R>, event: &WindowEvent) {
         window.state::<Host>().offer(paths.iter().cloned());
     }
     if window.label() == popover::LABEL {
-        // Like any tray popover: it goes away when you click elsewhere.
+        // Like any tray popover: it goes away when you click elsewhere, respecting show-grace and active dialogs.
         if matches!(event, WindowEvent::Focused(false)) {
-            let _ = window.hide();
-            window.state::<Host>().sync_foreground(window.app_handle());
-            popover::schedule_popover_destroy(window.app_handle().clone());
+            popover::on_blur(window.app_handle());
         } else if matches!(event, WindowEvent::Focused(true)) {
             window.state::<Host>().sync_foreground(window.app_handle());
         }

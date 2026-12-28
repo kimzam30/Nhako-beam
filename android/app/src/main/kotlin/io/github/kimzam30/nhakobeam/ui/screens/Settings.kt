@@ -259,9 +259,32 @@ fun SettingsScreen(app: AppState, prefs: Prefs, scroll: androidx.compose.foundat
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
-                    BasicText(t("settings.trusted.title"), style = NhakoType.footnote.style(c.textSecondary).copy(fontWeight = FontWeight.SemiBold))
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        BasicText(t("settings.trusted.title"), style = NhakoType.footnote.style(c.textSecondary).copy(fontWeight = FontWeight.SemiBold))
+                        val cs = app.circleSync
+                        if (cs != null) {
+                            val (statusText, statusColor) = when {
+                                cs.syncing -> t("settings.circle.checking", "total" to cs.total) to c.accentText
+                                cs.total > 0 && cs.reached == cs.total -> t("settings.circle.allSynced", "reached" to cs.reached, "total" to cs.total) to c.success
+                                cs.reached > 0 -> t("settings.circle.partial", "reached" to cs.reached, "total" to cs.total, "offline" to (cs.total - cs.reached)) to c.warning
+                                cs.total > 0 -> t("settings.circle.noneReached") to c.danger
+                                else -> "" to c.textSecondary
+                            }
+                            if (statusText.isNotEmpty()) {
+                                BasicText(statusText, style = NhakoType.caption.style(statusColor).copy(fontWeight = FontWeight.Medium))
+                            }
+                        }
+                    }
                     if (trusted.isNotEmpty()) {
-                        NButton(t("settings.circle.sync"), { app.syncCircle() }, variant = ButtonVariant.Secondary, size = ButtonSize.Sm, icon = "arrows-clockwise")
+                        val isSyncing = app.circleSync?.syncing == true
+                        NButton(
+                            if (isSyncing) t("settings.circle.syncing") else t("settings.circle.sync"),
+                            { app.syncCircle() },
+                            variant = ButtonVariant.Secondary,
+                            size = ButtonSize.Sm,
+                            icon = "arrows-clockwise",
+                            loading = isSyncing,
+                        )
                     }
                 }
                 SettingsGroup {

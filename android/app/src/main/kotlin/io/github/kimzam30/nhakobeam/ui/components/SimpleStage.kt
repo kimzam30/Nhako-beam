@@ -31,6 +31,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -40,8 +41,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -135,6 +139,19 @@ fun SimpleStage(
     }
 
     val sendableCount = orderedDevices.count { it.reachable || it.wakeable }
+    val railState = rememberLazyListState()
+    var userScrolledRail by remember { mutableStateOf(false) }
+
+    LaunchedEffect(railState.isScrollInProgress) {
+        if (railState.isScrollInProgress) userScrolledRail = true
+    }
+
+    val firstDeviceId = orderedDevices.firstOrNull()?.id
+    LaunchedEffect(firstDeviceId, orderedDevices.size) {
+        if (!userScrolledRail && orderedDevices.isNotEmpty()) {
+            railState.scrollToItem(0)
+        }
+    }
 
     LaunchedEffect(orderedDevices) {
         if (selectedIds.isNotEmpty()) {
@@ -211,6 +228,7 @@ fun SimpleStage(
                 }
 
                 LazyRow(
+                    state = railState,
                     modifier = Modifier.fillMaxWidth(),
                     contentPadding = PaddingValues(horizontal = hPad),
                     horizontalArrangement = Arrangement.spacedBy(railGap),
@@ -377,46 +395,19 @@ fun SimpleStage(
                             fontWeight = FontWeight.SemiBold,
                         ),
                     )
-                    Spacer(Modifier.height(if (isWide) 52.dp else 30.dp))
-                    val floatY = if (Nhako.reducedMotion) 0f else {
-                        val infinite = rememberInfiniteTransition(label = "mascotFloat")
-                        infinite.animateFloat(
-                            initialValue = 0f,
-                            targetValue = -8f,
-                            animationSpec = infiniteRepeatable(tween(2200), RepeatMode.Reverse),
-                            label = "mascotY",
-                        ).value
-                    }
+                    Spacer(Modifier.height(if (isWide) 40.dp else 22.dp))
                     Column(
                         Modifier.fillMaxWidth(),
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        Box(
-                            Modifier
-                                .size(if (isWide) 168.dp else 182.dp)
-                                .graphicsLayer { translationY = floatY }
-                                .background(
-                                    androidx.compose.ui.graphics.Brush.radialGradient(
-                                        colors = listOf(
-                                            Color(0x42FFD447),
-                                            Color(0x18FFD447),
-                                            Color.Transparent,
-                                        ),
-                                    ),
-                                    CircleShape,
-                                ),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Image(
-                                painter = painterResource(R.drawable.beam_mascot),
-                                contentDescription = "Beam",
-                                contentScale = ContentScale.Fit,
-                                modifier = Modifier
-                                    .width(if (isWide) 92.dp else 102.dp)
-                                    .height(if (isWide) 116.dp else 128.dp),
-                            )
-                        }
+                        PixelBoltMascot(
+                            size = if (isWide) 120.dp else 132.dp,
+                            glow = true,
+                            status = MascotStatus.Idle,
+                            animated = true,
+                            contentDescriptionText = "Beam",
+                        )
                         Spacer(Modifier.height(2.dp))
                         BasicText(
                             "Ready to receive",
@@ -721,7 +712,7 @@ private fun StagedFileCard(
     onRemove: () -> Unit,
 ) {
     val c = Nhako.colors
-    val thumbBitmap = remember(file.thumb) { decodeThumbBitmap(file.thumb) }
+    val thumbBitmap = rememberThumbBitmap(file.thumb)
     val ext = remember(file.name, file.mime) { fileKindBadge(file) }
     val isVideo = file.mime.startsWith("video/")
 
@@ -811,7 +802,7 @@ private fun StagedFileCard(
 @Composable
 private fun StagingLightbox(file: FileItem, onClose: () -> Unit) {
     val c = Nhako.colors
-    val thumbBitmap = remember(file.thumb) { decodeThumbBitmap(file.thumb) }
+    val thumbBitmap = rememberThumbBitmap(file.thumb)
     val ext = remember(file.name, file.mime) { fileKindBadge(file) }
 
     Column(
@@ -879,12 +870,21 @@ private fun StagingLightbox(file: FileItem, onClose: () -> Unit) {
     }
 }
 
+@Composable
+private fun rememberThumbBitmap(dataUrl: String?): ImageBitmap? {
+    val bmp by produceState<ImageBitmap?>(initialValue = null, key1 = dataUrl) {
+        value = if (dataUrl.isNullOrBlank()) null else withContext(Dispatchers.Default) { decodeThumbBitmap(dataUrl) }
+    }
+    return bmp
+}
+
 private fun decodeThumbBitmap(dataUrl: String?): ImageBitmap? {
     if (dataUrl.isNullOrBlank()) return null
     val comma = dataUrl.indexOf(',')
     val b64 = if (comma >= 0) dataUrl.substring(comma + 1) else dataUrl
     return runCatching {
         val bytes = Base64.decode(b64, Base64.DEFAULT)
+        if (bytes.size > 32 * 1024) return null
         BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap()
     }.getOrNull()
 }

@@ -230,7 +230,13 @@ class CodeInputState {
 
 /** Four word slots in two rows of two, with a check when a word is real, and suggestions under the slot being typed in. */
 @Composable
-fun CodeInput(state: CodeInputState, enabled: Boolean, onSubmit: () -> Unit, modifier: Modifier = Modifier) {
+fun CodeInput(
+    state: CodeInputState,
+    enabled: Boolean,
+    onSubmit: () -> Unit,
+    modifier: Modifier = Modifier,
+    autoFocus: Boolean = true,
+) {
     val c = Nhako.colors
     val last = CODE_WORDS - 1
     val focus = remember { List(CODE_WORDS) { FocusRequester() } }
@@ -297,5 +303,7 @@ fun CodeInput(state: CodeInputState, enabled: Boolean, onSubmit: () -> Unit, mod
             }
         }
     }
-    LaunchedEffect(Unit) { runCatching { focus[0].requestFocus() } }
+    LaunchedEffect(autoFocus) {
+        if (autoFocus) runCatching { focus[0].requestFocus() }
+    }
 }

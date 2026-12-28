@@ -294,6 +294,13 @@ export interface ServerCheck {
   lookup: CheckResult | null;
 }
 
+export interface CircleSyncStatus {
+  syncing: boolean;
+  total: number;
+  reached: number;
+  syncedAt?: number | null;
+}
+
 export type EngineEvent =
   | { type: 'discovery'; state: DiscoveryState }
   | { type: 'device'; device: Device }
@@ -330,6 +337,8 @@ export type EngineEvent =
   | { type: 'updateReady'; version: string; path: string }
   /** The update download or verification failed. */
   | { type: 'updateFailed'; version: string; reason: string }
+  /** Beam Device Circle sync progress and truthful completion result. */
+  | { type: 'circleSync'; status: CircleSyncStatus }
   /** Redraw from this (the engine restarted, or the window fell behind). Replaces devices and requests. */
   | { type: 'snapshot'; snapshot: Snapshot };
 

@@ -181,16 +181,9 @@ impl Store {
     }
 }
 
-/// Writes a file and waits until it's on the disk, so a rename after it never leaves an empty
-/// file behind if the power goes (the trust list and settings live in one file).
-pub(crate) fn write_synced(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
-    use std::io::Write;
-    let mut f = std::fs::File::create(path)?;
-    f.write_all(bytes)?;
-    f.sync_all()
-}
-
-fn write_synced_private(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+/// Writes a private (`0o600` on Unix) file and waits until it's on disk, so a rename after it
+/// never leaves an empty or world-readable file behind if power goes.
+pub(crate) fn write_synced_private(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     let mut opts = std::fs::OpenOptions::new();
     opts.write(true).create(true).truncate(true);
     #[cfg(unix)]

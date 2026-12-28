@@ -61,6 +61,7 @@ import io.github.kimzam30.nhakobeam.ui.Copy.t
 import io.github.kimzam30.nhakobeam.ui.theme.Nhako
 import io.github.kimzam30.nhakobeam.ui.theme.style
 import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicBoolean
 
 /** The four words in a code link (`nhakobeam://pair/river-lantern-seven-harbor`), or null. */
 fun wordsFromCodeUri(text: String): List<String>? {
@@ -69,8 +70,12 @@ fun wordsFromCodeUri(text: String): List<String>? {
 }
 
 @Composable
-fun QrScanner(onFound: (List<String>) -> Unit, modifier: Modifier = Modifier) {
-    val c = Nhako.colors
+fun QrScanner(
+    onFound: (List<String>) -> Unit,
+    modifier: Modifier = Modifier,
+    active: Boolean = true,
+    resetKey: Int = 0,
+) {
     val context = LocalContext.current
     var granted by remember { mutableStateOf(ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) }
     var asked by remember { mutableStateOf(false) }
@@ -78,11 +83,15 @@ fun QrScanner(onFound: (List<String>) -> Unit, modifier: Modifier = Modifier) {
         granted = it
         asked = true
     }
-    LaunchedEffect(Unit) { if (!granted) launcher.launch(Manifest.permission.CAMERA) }
+    LaunchedEffect(active) {
+        if (active && !granted && !asked) launcher.launch(Manifest.permission.CAMERA)
+    }
 
     Box(modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(NhakoRadius.xl)).background(Color(0xFF0D0E11)), contentAlignment = Alignment.Center) {
-        if (granted) {
-            CameraPreview(onFound)
+        if (granted && active) {
+            CameraPreview(resetKey = resetKey, onFound = onFound)
+            Viewfinder()
+        } else if (granted) {
             Viewfinder()
         } else if (asked) {
             Column(Modifier.padding(NhakoSpace.s7), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(NhakoSpace.s4)) {
@@ -120,34 +129,50 @@ private fun Viewfinder() {
 }
 
 @Composable
-private fun CameraPreview(onFound: (List<String>) -> Unit) {
+private fun CameraPreview(resetKey: Int, onFound: (List<String>) -> Unit) {
     val context = LocalContext.current
     val owner = LocalLifecycleOwner.current
     val executor = remember { Executors.newSingleThreadExecutor() }
-    var done by remember { mutableStateOf(false) }
-    DisposableEffect(Unit) { onDispose { executor.shutdown() } }
+    val done = remember { AtomicBoolean(false) }
+    val disposed = remember { AtomicBoolean(false) }
+    var boundProvider by remember { mutableStateOf<ProcessCameraProvider?>(null) }
+
+    LaunchedEffect(resetKey) { done.set(false) }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            disposed.set(true)
+            runCatching { boundProvider?.unbindAll() }
+            boundProvider = null
+            executor.shutdown()
+        }
+    }
     AndroidView(
         modifier = Modifier.fillMaxSize(),
         factory = { ctx ->
             val view = PreviewView(ctx).apply { scaleType = PreviewView.ScaleType.FILL_CENTER }
             val providerFuture = ProcessCameraProvider.getInstance(ctx)
             providerFuture.addListener({
-                val provider = providerFuture.get()
+                val provider = runCatching { providerFuture.get() }.getOrNull() ?: return@addListener
+                if (disposed.get() || executor.isShutdown) {
+                    runCatching { provider.unbindAll() }
+                    return@addListener
+                }
+                boundProvider = provider
                 val preview = Preview.Builder().build().also { it.surfaceProvider = view.surfaceProvider }
                 val reader = QRCodeReader()
                 val hints = mapOf(DecodeHintType.TRY_HARDER to true)
                 val analysis = ImageAnalysis.Builder().setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST).build()
                 analysis.setAnalyzer(executor) { image ->
                     image.use {
-                        if (done) return@use
+                        if (done.get()) return@use
                         val plane = it.planes[0]
                         val buf = plane.buffer
                         val bytes = ByteArray(buf.remaining()).also { b -> buf.get(b) }
                         val source = PlanarYUVLuminanceSource(bytes, plane.rowStride, it.height, 0, 0, it.width, it.height, false)
                         val text = runCatching { reader.decode(BinaryBitmap(HybridBinarizer(source)), hints).text }.getOrNull()
                         val words = text?.let(::wordsFromCodeUri)
-                        if (words != null) {
-                            done = true
+                        if (words != null && done.compareAndSet(false, true)) {
                             ContextCompat.getMainExecutor(context).execute { onFound(words) }
                         }
                     }
@@ -159,6 +184,10 @@ private fun CameraPreview(onFound: (List<String>) -> Unit) {
             }, ContextCompat.getMainExecutor(ctx))
             view
         },
-        onRelease = { runCatching { ProcessCameraProvider.getInstance(context).get().unbindAll() } },
+        onRelease = {
+            disposed.set(true)
+            runCatching { boundProvider?.unbindAll() }
+            boundProvider = null
+        },
     )
 }

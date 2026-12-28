@@ -555,6 +555,17 @@ impl Engine {
     }
 
     async fn send_zip(&self, stream: &mut TcpStream, id: &str, cookie: Option<&str>, head_only: bool) -> std::io::Result<()> {
+        let allowed = {
+            let st = self.st();
+            st.share
+                .as_ref()
+                .filter(|h| h.id == id)
+                .and_then(|h| h.by_cookie(cookie))
+                .is_some_and(|v| v.view.state == VisitorState::Allowed)
+        };
+        if !allowed {
+            return respond(stream, 403, "text/plain; charset=utf-8", &[], b"Not let in", head_only).await;
+        }
         let plan = {
             let st = self.st();
             st.share.as_ref().filter(|h| h.id == id).map(|h| zip_plan(&h.files))

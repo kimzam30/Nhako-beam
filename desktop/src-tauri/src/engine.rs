@@ -50,16 +50,17 @@ pub struct Host {
     /// Previews of staged photos, by the same ids, sent with the request.
     thumbs: Mutex<HashMap<String, Thumb>>,
     file_seq: AtomicU64,
-    /// Paths you handed the app yourself (the file dialog, a drop, "Send with Nhako Beam") and a
-    /// save folder you chose, not yet used. The window can only send or save to these, so a
-    /// script that somehow got into the page couldn't send any file it names.
+    /// Paths you handed the app yourself for sending (file dialog, drop, "Send with Nhako Beam").
+    /// Kept separate from `offered_save_dir` so save-folder choices can never authorize sending.
     offered: Mutex<HashSet<PathBuf>>,
+    /// Save-directory paths chosen via `pick_save_dir`, accepted only by `set_save_dir`.
+    offered_save_dir: Mutex<HashSet<PathBuf>>,
     /// Set by the real-app test (`NHAKO_TEST_ANY_PATH=1`), which can't drag real files in.
     any_path: bool,
     /// Last visibility state reported to the engine (updated on window events, no polling).
     on_screen: Mutex<Option<bool>>,
-    /// Path of the most recent SHA-256 + minisign verified update installer.
-    verified_update: Mutex<Option<PathBuf>>,
+    /// Path and SHA-256 digest of the most recent SHA-256 + minisign verified update installer.
+    verified_update: Mutex<Option<(PathBuf, [u8; 32])>>,
 }
 
 impl Host {
@@ -73,6 +74,7 @@ impl Host {
             thumbs: Mutex::new(HashMap::new()),
             file_seq: AtomicU64::new(0),
             offered: Mutex::new(HashSet::new()),
+            offered_save_dir: Mutex::new(HashSet::new()),
             any_path: std::env::var_os("NHAKO_TEST_ANY_PATH").is_some_and(|v| v == "1"),
             on_screen: Mutex::new(None),
             verified_update: Mutex::new(None),
@@ -104,6 +106,22 @@ impl Host {
             offered.clear();
         }
         offered.extend(paths);
+    }
+
+    /// Remembers a save-folder path chosen via `pick_save_dir`.
+    pub fn offer_save_dir(&self, dir: PathBuf) {
+        let mut offered = self.offered_save_dir.locked();
+        if offered.len() > 64 {
+            offered.clear();
+        }
+        offered.insert(dir);
+    }
+
+    pub(crate) fn take_offered_save_dir(&self, dir: &Path) -> bool {
+        if self.any_path {
+            return true;
+        }
+        self.offered_save_dir.locked().remove(dir)
     }
 
     /// Takes `path` out of the offered set. A drop reaches the window through an event, so its
@@ -204,7 +222,11 @@ async fn forward(app: AppHandle, engine: Engine) {
         match events.recv().await {
             Ok(event) => {
                 if let EngineEvent::UpdateReady { path, .. } = &event {
-                    *app.state::<Host>().verified_update.locked() = Some(PathBuf::from(path));
+                    let p = PathBuf::from(path);
+                    match nhako_core::update::hash_regular_file(&p) {
+                        Ok(digest) => *app.state::<Host>().verified_update.locked() = Some((p, digest)),
+                        Err(e) => warn!("couldn't hash verified update installer: {e}"),
+                    }
                 }
                 if notified.len() > 500 {
                     notified.clear();
@@ -241,7 +263,7 @@ fn notify(app: &AppHandle, engine: &Engine, event: &EngineEvent, notified: &mut 
                 None => "Accept to save it in your Beam folder.".into(),
             };
             tauri::async_runtime::spawn(async move {
-                if crate::popover::show_incoming(&app_clone, true) {
+                if crate::popover::show_incoming_async(&app_clone, true).await {
                     return;
                 }
                 shell::notify_with_actions(
@@ -262,7 +284,7 @@ fn notify(app: &AppHandle, engine: &Engine, event: &EngineEvent, notified: &mut 
             if auto {
                 let app_clone = app.clone();
                 tauri::async_runtime::spawn(async move {
-                    crate::popover::show_incoming(&app_clone, false);
+                    crate::popover::show_incoming_async(&app_clone, false).await;
                 });
             }
         }
@@ -544,6 +566,7 @@ pub async fn files_from_paths(host: State<'_, Host>, paths: Vec<PathBuf>) -> Res
 /// The native "choose files" dialog, over the window that asked. `None` when cancelled.
 #[tauri::command]
 pub async fn pick_files(window: tauri::Window, host: State<'_, Host>) -> Result<Option<Picked>, String> {
+    let _dialog_guard = (window.label() == crate::popover::LABEL).then(crate::popover::dialog_guard);
     let (tx, rx) = tokio::sync::oneshot::channel();
     window
         .dialog()
@@ -568,6 +591,7 @@ pub async fn pick_files(window: tauri::Window, host: State<'_, Host>) -> Result<
 /// when cancelled.
 #[tauri::command]
 pub async fn pick_folders(window: tauri::Window, host: State<'_, Host>) -> Result<Option<Picked>, String> {
+    let _dialog_guard = (window.label() == crate::popover::LABEL).then(crate::popover::dialog_guard);
     let (tx, rx) = tokio::sync::oneshot::channel();
     window
         .dialog()
@@ -602,7 +626,7 @@ pub async fn pick_save_dir(window: tauri::Window, host: State<'_, Host>, current
     });
     let dir = rx.await.ok().flatten().and_then(|p| p.into_path().ok());
     if let Some(dir) = &dir {
-        host.offer([dir.clone()]);
+        host.offer_save_dir(dir.clone());
     }
     Ok(dir)
 }
@@ -633,6 +657,13 @@ async fn stage(host: &Host, paths: Vec<PathBuf>) -> Picked {
     .unwrap_or_default();
     let mut known = host.files.locked();
     let mut kept = host.thumbs.locked();
+    // Bound abandoned staging caches in long-running tray instances.
+    if known.len() + found.len() > 20_000 {
+        known.clear();
+    }
+    if kept.len() + previews.len() > 256 {
+        kept.clear();
+    }
     let files = found
         .into_iter()
         .enumerate()
@@ -914,7 +945,7 @@ fn shared_folder(saved: &[PathBuf], save_dir: &Path) -> Option<PathBuf> {
 
 #[tauri::command]
 pub async fn set_save_dir(host: State<'_, Host>, dir: PathBuf) -> Result<(), String> {
-    if !dir.is_absolute() || !host.take_offered(&dir).await {
+    if !dir.is_absolute() || !host.take_offered_save_dir(&dir) {
         return Err("Pick a folder.".into());
     }
     std::fs::create_dir_all(&dir).map_err(|e| format!("Can't use that folder: {e}"))?;
@@ -1118,9 +1149,20 @@ pub async fn download_update(host: State<'_, Host>) -> Result<(), String> {
 #[tauri::command]
 pub async fn install_update(app: AppHandle, host: State<'_, Host>, path: String) -> Result<(), String> {
     let wanted = PathBuf::from(&path);
-    let verified = host.verified_update.locked().clone();
-    if verified.as_ref() != Some(&wanted) {
+    let Some((verified_path, expected_digest)) = host.verified_update.locked().take() else {
         return Err("Refused to run an unverified installer path.".into());
+    };
+    if verified_path != wanted {
+        return Err("Refused to run an unverified installer path.".into());
+    }
+    // Re-verify regular-file status and SHA-256 right before privileged execution (TOCTOU guard).
+    let check_path = wanted.clone();
+    let actual_digest = tokio::task::spawn_blocking(move || nhako_core::update::hash_regular_file(&check_path))
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(|_| "Refused to run a modified or non-regular installer file.".to_string())?;
+    if actual_digest != expected_digest {
+        return Err("Refused to run a modified installer file.".into());
     }
     #[cfg(windows)]
     {

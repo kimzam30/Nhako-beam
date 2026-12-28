@@ -132,6 +132,13 @@
   let pressAt: { x: number; y: number } | null = null;
   let longPressed = false;
 
+  $effect(() => () => {
+    if (pressTimer) {
+      clearTimeout(pressTimer);
+      pressTimer = null;
+    }
+  });
+
   function devicePointerDown(e: PointerEvent, d: Device) {
     if (e.pointerType === 'mouse') return;
     longPressed = false;
@@ -362,7 +369,7 @@
       </div>
       <div class="empty-box" data-testid="simple-empty">
         <div class="mascot-bare">
-          <PixelBolt size={120} label="Beam" />
+          <PixelBolt size={148} glow status="idle" label="Beam" />
         </div>
         <h3>Ready to receive</h3>
         <p>Tap a device above or drop files.</p>
@@ -593,20 +600,23 @@
     gap: 7px;
   }
   .mascot-bare {
-    width: 156px;
-    height: 156px;
-    border-radius: 50%;
-    background: radial-gradient(circle, rgba(255, 212, 71, 0.25) 0%, rgba(255, 212, 71, 0.08) 46%, transparent 72%);
+    width: 164px;
+    height: 164px;
     display: inline-flex;
     align-items: center;
     justify-content: center;
     margin-bottom: 4px;
-    filter: drop-shadow(0 8px 22px rgba(255, 212, 71, 0.38));
-    animation: floatMascot 3.2s ease-in-out infinite;
+    will-change: transform;
+    animation: floatMascot 2.8s ease-in-out infinite;
+  }
+  :global([data-reduced='true']) .mascot-bare,
+  :global(.still-app) .mascot-bare,
+  :global(.hidden-app) .mascot-bare {
+    animation: none;
   }
   @keyframes floatMascot {
-    0%, 100% { transform: translateY(0); }
-    50% { transform: translateY(-5px); }
+    0%, 100% { transform: translateY(0) scale(1); }
+    50% { transform: translateY(-7px) scale(1.015); }
   }
   .empty-box h3 {
     font-size: 16px;
