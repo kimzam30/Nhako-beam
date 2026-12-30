@@ -21,7 +21,7 @@ use tauri::Manager;
 /// Started by "start at login": stay in the tray instead of opening the window.
 pub const HIDDEN_ARG: &str = "--hidden";
 
-const LOG_FILTER: &str = "info,iroh=warn,iroh_relay=warn,netwatch=warn,portmapper=warn";
+const LOG_FILTER: &str = "info,iroh=warn,iroh_relay=warn,netwatch=warn,portmapper=warn,swarm_discovery=warn";
 
 /// Logs to the terminal and to the log file in the config folder (the Windows app has no terminal,
 /// so the file is the only record; Settings > About > Copy diagnostics includes it).
@@ -33,6 +33,28 @@ fn init_logging(config_dir: &Path) {
         .with(fmt::layer())
         .with(fmt::layer().with_ansi(false).with_writer(move || file.writer()))
         .try_init();
+    install_panic_hook();
+}
+
+/// Writes any panic (payload, location, backtrace) to `nhako-beam.log` before aborting/unwinding,
+/// so crashes on Windows GUI builds or Linux `.desktop` launches always leave a forensic trace.
+fn install_panic_hook() {
+    let prev = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        let payload = info
+            .payload()
+            .downcast_ref::<&str>()
+            .copied()
+            .or_else(|| info.payload().downcast_ref::<String>().map(String::as_str))
+            .unwrap_or("unknown panic payload");
+        let location = info
+            .location()
+            .map(|l| format!("{}:{}:{}", l.file(), l.line(), l.column()))
+            .unwrap_or_else(|| "unknown location".into());
+        let bt = std::backtrace::Backtrace::force_capture();
+        tracing::error!(location = %location, payload = %payload, "desktop panic:\n{bt}");
+        prev(info);
+    }));
 }
 
 pub fn run() {

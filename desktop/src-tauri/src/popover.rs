@@ -32,8 +32,9 @@ const INCOMING_WIDTH: f64 = 380.0;
 const INCOMING_HEIGHT: f64 = 360.0;
 /// Space between the popover and the tray icon or the screen edge.
 const GAP: i32 = 12;
-/// Reclaim the hidden tray popover WebView after 60s of inactivity.
+/// Reclaim the hidden tray popover or incoming popup WebView after 60s of inactivity.
 const POPOVER_IDLE_DESTROY_SECS: u64 = 60;
+const INCOMING_IDLE_DESTROY_SECS: u64 = 60;
 /// Ignore `Focused(false)` right after `show()` so Wayland/Win32 focus handoff doesn't hide it.
 const SHOW_BLUR_GRACE_MS: u64 = 300;
 /// Ignore a tray left-click right after blur so clicking the tray icon dismisses instead of reopening.
@@ -41,6 +42,7 @@ const BLUR_REOPEN_DEBOUNCE_MS: u64 = 250;
 
 static EPOCH: OnceLock<Instant> = OnceLock::new();
 static POPOVER_GEN: AtomicU64 = AtomicU64::new(0);
+static INCOMING_GEN: AtomicU64 = AtomicU64::new(0);
 static LAST_SHOW_MS: AtomicU64 = AtomicU64::new(0);
 static LAST_BLUR_MS: AtomicU64 = AtomicU64::new(0);
 static DIALOG_OPEN: AtomicUsize = AtomicUsize::new(0);
@@ -83,16 +85,19 @@ pub fn on_blur<R: Runtime>(app: &AppHandle<R>) {
     if let Some(w) = app.get_webview_window(LABEL) {
         let _ = w.hide();
     }
+    shell::set_popover_visible(false);
     app.state::<crate::engine::Host>().sync_foreground(app);
     schedule_popover_destroy(app.clone());
 }
 
-/// Opens the popover next to `at` (the pointer, in physical pixels), or hides it if it's showing.
-/// Dispatches onto the main thread so tray callbacks never build WebViews re-entrantly.
-pub fn toggle<R: Runtime>(app: &AppHandle<R>, at: PhysicalPosition<f64>) {
+/// Opens the popover next to `at` (or the current pointer if `None`, queried on the main thread),
+/// or hides it if it's showing. Dispatches onto the main thread so tray callbacks never build
+/// WebViews or query GTK/Win32 cursor state re-entrantly.
+pub fn toggle<R: Runtime>(app: &AppHandle<R>, at: Option<PhysicalPosition<f64>>) {
     let app2 = app.clone();
     let _ = app.run_on_main_thread(move || {
-        toggle_on_main(&app2, at);
+        let pos = at.unwrap_or_else(|| app2.cursor_position().unwrap_or_default());
+        toggle_on_main(&app2, pos);
     });
 }
 
@@ -109,15 +114,8 @@ fn toggle_on_main<R: Runtime>(app: &AppHandle<R>, at: PhysicalPosition<f64>) {
     show_on_main(app, at);
 }
 
-/// Opens the popover next to `at`, or moves it there if it's open already.
-pub fn show<R: Runtime>(app: &AppHandle<R>, at: PhysicalPosition<f64>) {
-    let app2 = app.clone();
-    let _ = app.run_on_main_thread(move || {
-        show_on_main(&app2, at);
-    });
-}
-
-fn show_on_main<R: Runtime>(app: &AppHandle<R>, at: PhysicalPosition<f64>) {
+/// Opens the popover next to `at`, or moves it there if it's open already. Must run on the main thread.
+pub(crate) fn show_on_main<R: Runtime>(app: &AppHandle<R>, at: PhysicalPosition<f64>) {
     POPOVER_GEN.fetch_add(1, Ordering::AcqRel);
     let window = match app.get_webview_window(LABEL) {
         Some(w) => w,
@@ -170,6 +168,7 @@ fn show_on_main<R: Runtime>(app: &AppHandle<R>, at: PhysicalPosition<f64>) {
     LAST_SHOW_MS.store(now_ms(), Ordering::Release);
     let _ = window.show();
     let _ = window.set_focus();
+    shell::set_popover_visible(true);
     app.state::<crate::engine::Host>().sync_foreground(app);
 }
 
@@ -193,6 +192,7 @@ pub fn hide<R: Runtime>(app: &AppHandle<R>) {
 fn hide_on_main<R: Runtime>(app: &AppHandle<R>) {
     if let Some(w) = app.get_webview_window(LABEL) {
         let _ = w.hide();
+        shell::set_popover_visible(false);
         app.state::<crate::engine::Host>().sync_foreground(app);
         schedule_popover_destroy(app.clone());
     }
@@ -253,6 +253,7 @@ fn show_incoming_on_main<R: Runtime>(app: &AppHandle<R>) -> bool {
         }
     }
     let _guard = OpeningGuard;
+    INCOMING_GEN.fetch_add(1, Ordering::AcqRel);
 
     let window = match app.get_webview_window(INCOMING_LABEL) {
         Some(w) => w,
@@ -286,21 +287,51 @@ fn show_incoming_on_main<R: Runtime>(app: &AppHandle<R>) -> bool {
         let _ = window.set_position(PhysicalPosition::new(x, y));
     }
     let _ = window.show();
+    shell::set_incoming_visible(true);
     app.state::<crate::engine::Host>().sync_foreground(app);
     true
 }
 
-/// Closes and destroys the incoming auto-popup window so it holds zero RAM when idle.
-/// Async + dispatched onto the main thread after returning so destroying the calling WebView
-/// never deadlocks re-entrantly inside GTK/WebKitGTK IPC unwinding.
+/// Schedules destruction of the hidden incoming popup WebView after idle timeout to reclaim RAM.
+/// Runs the actual `destroy()` strictly on the main thread after re-checking generation and active receives.
+fn schedule_incoming_destroy<R: Runtime>(app: AppHandle<R>) {
+    let epoch = INCOMING_GEN.fetch_add(1, Ordering::AcqRel) + 1;
+    tauri::async_runtime::spawn(async move {
+        tokio::time::sleep(Duration::from_secs(INCOMING_IDLE_DESTROY_SECS)).await;
+        if INCOMING_GEN.load(Ordering::Acquire) != epoch {
+            return;
+        }
+        let app2 = app.clone();
+        let _ = app.run_on_main_thread(move || {
+            if INCOMING_GEN.load(Ordering::Acquire) != epoch || app2.state::<crate::engine::Host>().has_active_receive() {
+                return;
+            }
+            if let Some(w) = app2.get_webview_window(INCOMING_LABEL)
+                && !w.is_visible().unwrap_or(false)
+            {
+                let _ = w.destroy();
+                shell::set_incoming_visible(false);
+            }
+        });
+    });
+}
+
+/// Hides the incoming auto-popup when no incoming request or receive transfer is active, then
+/// schedules idle destruction after 60s so rapid back-to-back rounds reuse the WebView cleanly
+/// without destroy/recreate races while still holding 0 RAM when idle.
 #[tauri::command]
 pub async fn close_incoming(app: AppHandle) {
     let app2 = app.clone();
     let _ = app.run_on_main_thread(move || {
-        if let Some(w) = app2.get_webview_window(INCOMING_LABEL) {
-            let _ = w.destroy();
+        if app2.state::<crate::engine::Host>().has_active_receive() {
+            return;
         }
+        if let Some(w) = app2.get_webview_window(INCOMING_LABEL) {
+            let _ = w.hide();
+        }
+        shell::set_incoming_visible(false);
         app2.state::<crate::engine::Host>().sync_foreground(&app2);
+        schedule_incoming_destroy(app2.clone());
     });
 }
 
@@ -321,7 +352,7 @@ pub async fn hand_to_main(app: AppHandle, paths: Vec<PathBuf>) {
     let host = app.state::<crate::engine::Host>();
     let mut allowed = Vec::new();
     for p in paths {
-        if host.take_offered(&p).await {
+        if host.take_offered_or_staged(&p).await {
             allowed.push(p);
         }
     }

@@ -140,6 +140,33 @@ impl Host {
         false
     }
 
+    /// Takes `path` out of the offered set, or accepts it if it is already staged in `Host::files`
+    /// (e.g. Popover handing file-manager files to the main window via `hand_to_main`).
+    pub(crate) async fn take_offered_or_staged(&self, path: &Path) -> bool {
+        if self.any_path {
+            return true;
+        }
+        if self.offered.locked().remove(path) {
+            return true;
+        }
+        if self.files.locked().values().any(|(p, _)| p == path) {
+            return true;
+        }
+        self.take_offered(path).await
+    }
+
+    /// True while any incoming request or non-final receive transfer is active.
+    pub(crate) fn has_active_receive(&self) -> bool {
+        let Some(engine) = self.running() else { return false };
+        if !engine.requests().is_empty() {
+            return true;
+        }
+        engine
+            .transfers()
+            .iter()
+            .any(|t| t.direction == TransferDirection::Receive && !t.status.is_final())
+    }
+
     fn running(&self) -> Option<Engine> {
         self.engine.locked().clone()
     }
