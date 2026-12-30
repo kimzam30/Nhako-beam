@@ -8,7 +8,7 @@
 ### Beam by Nhako: Send files straight between your own devices.
 **No cloud. No size limit. No account.**
 
-[![Version](https://img.shields.io/badge/version-2.4.0-1A6FE0)](#project-status)
+[![Version](https://img.shields.io/badge/version-2.4.1-1A6FE0)](#project-status)
 [![Platforms](https://img.shields.io/badge/platforms-Windows%20%7C%20Linux%20%7C%20Android-1A6FE0)](#install)
 [![License](https://img.shields.io/badge/license-MIT%20or%20Apache--2.0-0B1B33)](#license)
 [![Rust](https://img.shields.io/badge/Rust-1.91%2B-0B1B33?logo=rust)](https://rustup.rs)
@@ -239,7 +239,7 @@ cd android && ./gradlew testDebugUnitTest
 
 ## Project status
 
-Version **2.4.0** (Beam by Nhako), verified end-to-end on real devices: Windows 11, Linux (Zorin OS / Ubuntu), and Android (Galaxy S24+, Z Flip5, and Tab S9 FE).
+Version **2.4.1** (Beam by Nhako), verified end-to-end on real devices: Windows 11, Linux (Zorin OS / Ubuntu), and Android (Galaxy S24+, Z Flip5, and Tab S9 FE).
 
 | Phase | Done |
 |---|---|
@@ -264,6 +264,7 @@ Version **2.4.0** (Beam by Nhako), verified end-to-end on real devices: Windows 
 | 24 (v2.0.0 - v2.2.0) | Beam by Nhako rebrand, seamless OLED Simple Home stage + 6 HD WebP Lofi Rooms, 4-tab Settings, Cross-network Device Circle, simultaneous multi-device send, RM0 FCM silent wake, Desktop auto-popup preview, Quick Send & notification actions |
 | 25 (v2.3.0) | Two-tier QUIC stall watchdog, cold-start QuickSend reliability, `Ready` wakeable device label, accountless onboarding, full-area sheet/pager gestures, zero-battery receive (dropped persistent `Always ready` service) |
 | 26 (v2.4.0) | Crisp infinite-DPI Pixel-Bolt vector + precisely measured shape-hugging glow (Android & Desktop), unified locked-height Pair Code sheet with clean IME & CameraX lifecycle, fixed Android rail launch scroll, Windows/Linux topbar & taskbar tray overhaul, truthful Circle Sync status, memory pruning, and end-to-end security hardening |
+| 27 (v2.4.1) | Runtime-safe `Engine` Tokio handle (eliminates main-thread panics on Linux/Windows multi-round background receives, tray/topbar/taskbar clicks, File Explorer `--send`, and Android FFI), lock-free desktop window state, `IncomingPopup` WebView reuse + 60s idle destroy, `hand_to_main` staged-path fix, persistent panic logging, and staggered peer probes |
 
 **Next:** more real-device testing (especially across the internet), signed Windows builds, and a
 Play Store release.

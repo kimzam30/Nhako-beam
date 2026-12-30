@@ -365,6 +365,7 @@ pub(crate) struct St {
 }
 
 pub(crate) struct Inner {
+    pub rt: tokio::runtime::Handle,
     pub cfg: EngineConfig,
     /// The network actually in use.
     pub network: Network,
@@ -567,6 +568,7 @@ impl Engine {
         // Copies of text from the last run: transfers don't outlive the app.
         let _ = std::fs::remove_dir_all(cfg.config_dir.join(OUTGOING_DIR));
         let inner = Inner {
+            rt: tokio::runtime::Handle::current(),
             cfg,
             network,
             endpoint: bound.endpoint,
@@ -1572,7 +1574,7 @@ impl Engine {
     }
 
     pub(crate) fn spawn_bg(&self, fut: impl Future<Output = ()> + Send + 'static) {
-        let h = tokio::spawn(fut);
+        let h = self.inner.rt.spawn(fut);
         let mut tasks = self.inner.tasks.locked();
         tasks.retain(|t| !t.is_finished());
         tasks.push(h);
@@ -2211,8 +2213,24 @@ impl Engine {
             let reachable = st.devices.iter().filter(|(_, d)| d.reachable).map(|(id, _)| *id).collect();
             (recent, reachable)
         };
-        for id in trusted.into_iter().filter(|id| !recent.contains(id) && (foreground || reachable.contains(id))) {
-            self.spawn_bg(self.clone().check_device(id));
+        let targets: Vec<EndpointId> = trusted
+            .into_iter()
+            .filter(|id| !recent.contains(id) && (foreground || reachable.contains(id)))
+            .collect();
+        if targets.len() <= 1 {
+            for id in targets {
+                self.spawn_bg(self.clone().check_device(id));
+            }
+        } else {
+            let e = self.clone();
+            self.spawn_bg(async move {
+                for (i, id) in targets.into_iter().enumerate() {
+                    if i > 0 {
+                        tokio::time::sleep(Duration::from_millis(150)).await;
+                    }
+                    e.spawn_bg(e.clone().check_device(id));
+                }
+            });
         }
     }
 
@@ -3465,6 +3483,35 @@ mod tests {
             assert!(st.nearby_checked.is_empty(), "stale nearby_checked entries must clear on network change");
             assert!(!st.devices.get(&b.id()).unwrap().nearby, "stale nearby flag must clear on network change");
         }
+        a.stop().await;
+        b.stop().await;
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn sync_engine_methods_never_panic_off_tokio_thread() {
+        let mem = MemoryLookup::new();
+        let (a, b) = (engine(&mem, "a").await, engine(&mem, "b").await);
+        // Trust `b` so `set_foreground(true)`, `sync_circle()`, `rename_self()`, and `set_wake_token()`
+        // all trigger real background tasks via `spawn_bg`.
+        a.set_trusted(&device_id(&b.id()), true);
+        a.st().nearby_checked.clear();
+
+        let a_clone = a.clone();
+        std::thread::spawn(move || {
+            a_clone.set_foreground(false);
+            a_clone.set_foreground(true);
+            a_clone.rescan();
+            a_clone.sync_circle();
+            a_clone.rename_self("Renamed Off-Thread");
+            a_clone.set_wake_token(Some("test-token-off-thread-1234567890".into()));
+            let _code = a_clone.create_code();
+            a_clone.cancel_code();
+            let _ = a_clone.share_link(&[], Some("hello from non-tokio thread"));
+            a_clone.stop_link();
+        })
+        .join()
+        .expect("synchronous Engine methods must never panic off a Tokio thread");
+
         a.stop().await;
         b.stop().await;
     }

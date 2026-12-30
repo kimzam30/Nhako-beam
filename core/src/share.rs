@@ -189,7 +189,10 @@ impl Engine {
         let ip = self.inner.cfg.test_share_ip.or_else(lan_address).ok_or(EngineError::NoLan)?;
         let std_listener = std::net::TcpListener::bind(SocketAddr::new(ip, 0)).map_err(|e| EngineError::Bind(e.to_string()))?;
         std_listener.set_nonblocking(true).map_err(|e| EngineError::Bind(e.to_string()))?;
-        let listener = TcpListener::from_std(std_listener).map_err(|e| EngineError::Bind(e.to_string()))?;
+        let listener = {
+            let _rt = self.inner.rt.enter();
+            TcpListener::from_std(std_listener).map_err(|e| EngineError::Bind(e.to_string()))?
+        };
         let port = listener.local_addr().map_err(|e| EngineError::Bind(e.to_string()))?.port();
         let key = random_key();
         let (stop_tx, stop_rx) = watch::channel(());
@@ -211,7 +214,7 @@ impl Engine {
         self.st().share = Some(hosted);
         let e = self.clone();
         let id = view.id.clone();
-        tokio::spawn(async move { e.serve_link(listener, id, stop_rx).await });
+        self.inner.rt.spawn(async move { e.serve_link(listener, id, stop_rx).await });
         self.emit(EngineEvent::LinkShare { share: Some(view.clone()) });
         Ok(view)
     }

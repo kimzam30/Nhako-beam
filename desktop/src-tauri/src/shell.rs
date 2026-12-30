@@ -33,6 +33,32 @@ const SETTINGS_FILE: &str = "desktop.json";
 /// The main window's label (tauri.conf.json).
 pub const MAIN: &str = "main";
 
+/// Lock-free window visibility/focus flags updated strictly on the main thread.
+/// Read by `on_screen()` and `looking()` from any thread without blocking on GTK/Win32.
+static MAIN_VISIBLE: AtomicBool = AtomicBool::new(false);
+static MAIN_FOCUSED: AtomicBool = AtomicBool::new(false);
+static POPOVER_VISIBLE: AtomicBool = AtomicBool::new(false);
+static INCOMING_VISIBLE: AtomicBool = AtomicBool::new(false);
+
+pub(crate) fn set_main_visible(on: bool) {
+    MAIN_VISIBLE.store(on, Ordering::Release);
+    if !on {
+        MAIN_FOCUSED.store(false, Ordering::Release);
+    }
+}
+
+pub(crate) fn set_main_focused(on: bool) {
+    MAIN_FOCUSED.store(on, Ordering::Release);
+}
+
+pub(crate) fn set_popover_visible(on: bool) {
+    POPOVER_VISIBLE.store(on, Ordering::Release);
+}
+
+pub(crate) fn set_incoming_visible(on: bool) {
+    INCOMING_VISIBLE.store(on, Ordering::Release);
+}
+
 /// Desktop-only settings, saved next to the engine's `state.json`.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
@@ -129,6 +155,8 @@ pub fn show_window_on_main<R: Runtime>(app: &AppHandle<R>) {
         let _ = w.show();
         keep_on_screen(&w);
         let _ = w.set_focus();
+        set_main_visible(true);
+        set_main_focused(true);
         app.state::<Host>().sync_foreground(app);
     }
 }
@@ -168,10 +196,7 @@ pub fn build_tray<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
         // Linux SNI/AppIndicator panels do not fire TrayIconEvent::Click, so left-click must open the menu.
         .show_menu_on_left_click(cfg!(not(windows)))
         .on_menu_event(|app, event| match event.id.as_ref() {
-            "quick" => {
-                let at = app.cursor_position().unwrap_or_default();
-                popover::toggle(app, at);
-            }
+            "quick" => popover::toggle(app, None),
             "open" => show_window(app),
             "quit" => quit_app(app.clone()),
             _ => {}
@@ -183,7 +208,7 @@ pub fn build_tray<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
                 button_state: MouseButtonState::Up,
                 position,
                 ..
-            } => popover::toggle(tray.app_handle(), position),
+            } => popover::toggle(tray.app_handle(), Some(position)),
             TrayIconEvent::DoubleClick { button: MouseButton::Left, .. } => {
                 popover::hide(tray.app_handle());
                 show_window(tray.app_handle());
@@ -210,22 +235,48 @@ pub fn on_window_event<R: Runtime>(window: &Window<R>, event: &WindowEvent) {
     }
     if window.label() == popover::LABEL {
         // Like any tray popover: it goes away when you click elsewhere, respecting show-grace and active dialogs.
-        if matches!(event, WindowEvent::Focused(false)) {
-            popover::on_blur(window.app_handle());
-        } else if matches!(event, WindowEvent::Focused(true)) {
-            window.state::<Host>().sync_foreground(window.app_handle());
+        match event {
+            WindowEvent::Focused(false) => popover::on_blur(window.app_handle()),
+            WindowEvent::Focused(true) => {
+                set_popover_visible(true);
+                window.state::<Host>().sync_foreground(window.app_handle());
+            }
+            WindowEvent::Destroyed => {
+                set_popover_visible(false);
+                window.state::<Host>().sync_foreground(window.app_handle());
+            }
+            _ => {}
         }
         return;
     }
     if window.label() == popover::INCOMING_LABEL {
         // Incoming auto-popup stays visible while active (does not hide on blur).
         if matches!(event, WindowEvent::Destroyed) {
+            set_incoming_visible(false);
             window.state::<Host>().sync_foreground(window.app_handle());
         }
         return;
     }
-    if matches!(event, WindowEvent::Focused(_) | WindowEvent::Resized(_) | WindowEvent::Destroyed) {
-        window.state::<Host>().sync_foreground(window.app_handle());
+    if window.label() == MAIN {
+        match event {
+            WindowEvent::Focused(focused) => {
+                set_main_focused(*focused);
+                if *focused {
+                    set_main_visible(true);
+                }
+                window.state::<Host>().sync_foreground(window.app_handle());
+            }
+            WindowEvent::Resized(_) => {
+                let visible = window.is_visible().unwrap_or(false) && !window.is_minimized().unwrap_or(false);
+                set_main_visible(visible);
+                window.state::<Host>().sync_foreground(window.app_handle());
+            }
+            WindowEvent::Destroyed => {
+                set_main_visible(false);
+                window.state::<Host>().sync_foreground(window.app_handle());
+            }
+            _ => {}
+        }
     }
     let WindowEvent::CloseRequested { api, .. } = event else { return };
     if window.label() != "main" {
@@ -239,6 +290,7 @@ pub fn on_window_event<R: Runtime>(window: &Window<R>, event: &WindowEvent) {
         return;
     }
     let _ = window.hide();
+    set_main_visible(false);
     window.state::<Host>().sync_foreground(app);
     if !shell.told_about_tray.swap(true, Ordering::Relaxed) {
         shell.save();
@@ -262,16 +314,13 @@ pub fn quit_app<R: Runtime>(app: AppHandle<R>) {
 }
 
 /// The main window, tray popover, or incoming popup is open (not hidden or minimized).
-pub fn on_screen<R: Runtime>(app: &AppHandle<R>) -> bool {
-    ["main", popover::LABEL, popover::INCOMING_LABEL]
-        .iter()
-        .filter_map(|l| app.get_webview_window(l))
-        .any(|w| w.is_visible().unwrap_or(false) && !w.is_minimized().unwrap_or(false))
+/// Lock-free and safe to call from any thread (including Tokio workers).
+pub fn on_screen<R: Runtime>(_app: &AppHandle<R>) -> bool {
+    MAIN_VISIBLE.load(Ordering::Acquire) || POPOVER_VISIBLE.load(Ordering::Acquire) || INCOMING_VISIBLE.load(Ordering::Acquire)
 }
 
-pub(crate) fn looking<R: Runtime>(app: &AppHandle<R>) -> bool {
-    app.get_webview_window("main")
-        .is_some_and(|w| w.is_visible().unwrap_or(false) && w.is_focused().unwrap_or(false) && !w.is_minimized().unwrap_or(false))
+pub(crate) fn looking<R: Runtime>(_app: &AppHandle<R>) -> bool {
+    MAIN_VISIBLE.load(Ordering::Acquire) && MAIN_FOCUSED.load(Ordering::Acquire)
 }
 
 /// Cap concurrent OS notification waiter threads so bursts cannot exhaust OS threads.
@@ -374,21 +423,27 @@ impl Shell {
     /// "Send with Nhako Beam" in the file manager. With the window open, it asks there where to
     /// send them. Otherwise the tray popover opens next to the pointer with your devices, so the
     /// files go without the whole window (before setup is done, the window shows the setup).
+    /// Dispatches all window and cursor queries onto the main thread so `single_instance` IPC
+    /// callbacks never touch GTK/Win32 off the main thread.
     pub fn send_from_file_manager<R: Runtime>(&self, app: &AppHandle<R>, paths: Vec<PathBuf>) {
         if paths.is_empty() {
             return;
         }
-        let window_open = app
-            .get_webview_window(MAIN)
-            .is_some_and(|w| w.is_visible().unwrap_or(false) && !w.is_minimized().unwrap_or(false));
-        if window_open || !self.set_up() {
-            self.queue_send(app, paths, MAIN);
-            show_window(app);
-        } else {
-            let at = app.cursor_position().unwrap_or_default();
-            popover::show(app, at);
-            self.queue_send(app, paths, popover::LABEL);
-        }
+        let app2 = app.clone();
+        let _ = app.run_on_main_thread(move || {
+            let shell = app2.state::<Shell>();
+            let window_open = app2
+                .get_webview_window(MAIN)
+                .is_some_and(|w| w.is_visible().unwrap_or(false) && !w.is_minimized().unwrap_or(false));
+            if window_open || !shell.set_up() {
+                shell.queue_send(&app2, paths, MAIN);
+                show_window_on_main(&app2);
+            } else {
+                let at = app2.cursor_position().unwrap_or_default();
+                shell.queue_send(&app2, paths, popover::LABEL);
+                popover::show_on_main(&app2, at);
+            }
+        });
     }
 
     /// First run on Windows: add "Send with Nhako Beam" to Explorer, as an installed app would.

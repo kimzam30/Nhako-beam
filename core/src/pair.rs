@@ -41,7 +41,7 @@ impl Engine {
             uri: format!("nhakobeam://pair/{}", words.join("-")),
         };
         let (stop_tx, stop_rx) = oneshot::channel();
-        let task = tokio::spawn(self.clone().host_code(code.clone(), window, stop_rx));
+        let task = self.inner.rt.spawn(self.clone().host_code(code.clone(), window, stop_rx));
         if let Some(old) = self.inner.code_task.locked().replace(task) {
             old.abort();
         }
